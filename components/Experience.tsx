@@ -1,7 +1,8 @@
 import React, { useRef } from 'react';
 import { motion, useScroll, useTransform } from 'framer-motion';
 import { EXPERIENCE, EDUCATION } from '../constants';
-import { Briefcase, GraduationCap } from 'lucide-react';
+import { CERTIFICATIONS } from '../profile';
+import { Briefcase, GraduationCap, BadgeCheck, ExternalLink } from 'lucide-react';
 
 const Experience = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -112,6 +113,34 @@ const Experience = () => {
             <p className="text-gray-400 text-sm">{edu.description}</p>
          </motion.div>
         ))}
+
+        <motion.h3
+           initial={{ opacity: 0, x: -20 }}
+           whileInView={{ opacity: 1, x: 0 }}
+           viewport={{ once: false, amount: 0.3 }}
+           className="text-3xl font-bold mt-20 mb-8 text-white flex items-center gap-3"
+        >
+          <BadgeCheck className="text-primary" /> Certifications
+        </motion.h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {CERTIFICATIONS.map((c, idx) => {
+            const body = (
+              <>
+                <div className="flex items-start justify-between gap-3">
+                  <h4 className="text-base md:text-lg font-semibold text-white leading-snug">{c.name}</h4>
+                  {c.url && <ExternalLink size={16} className="shrink-0 text-gray-500 group-hover:text-primary" />}
+                </div>
+                <div className="mt-2 text-sm text-gray-400">{c.issuer} · <span className="text-primary font-mono">{c.date}</span></div>
+              </>
+            );
+            const cls = 'group block bg-card backdrop-blur-sm border border-white/5 p-6 rounded-2xl hover:border-primary/30 transition-all duration-300';
+            return (
+              <motion.div key={c.name} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: idx * 0.06 }}>
+                {c.url ? <a href={c.url} target="_blank" rel="noreferrer" className={cls}>{body}</a> : <div className={cls}>{body}</div>}
+              </motion.div>
+            );
+          })}
+        </div>
 
       </div>
     </section>

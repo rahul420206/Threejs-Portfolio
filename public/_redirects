@@ -1,3 +1,1 @@
-# Proxy API calls to Azure backend
-/api/*  https://rahul-portfolio-backend.azurewebsites.net/api/:splat  200
 /* /index.html 200

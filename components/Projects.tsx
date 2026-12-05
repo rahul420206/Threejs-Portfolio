@@ -1,61 +1,11 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ExternalLink, Github, FolderOpen, Database, Brain, Globe, Server, X } from 'lucide-react';
+import { ExternalLink, Github, FolderOpen, Database, Brain, Globe, Server, X, ScanText, Gamepad2, Play } from 'lucide-react';
+import { FEATURED_PROJECTS, RESEARCH, ProjectInfo } from '../profile';
+import { useGame } from './game/GameContext';
 
-// --- DATA: FEATURED & RESEARCH PROJECTS ---
-// These are your strongest projects based on the files provided.
-const featuredProjects = [
-  {
-    title: "AutoClaim AI Agent",
-    description: "Autonomous FNOL (First Notice of Loss) extraction system. Uses Gemini LLM to parse raw text/PDFs, validate mandatory fields, and automatically route insurance claims based on policy rules.",
-    tags: ["TypeScript", "Gemini AI", "React", "Enterprise Logic"],
-    links: {
-      demo: "https://synapx-assignment.vercel.app",
-      repo: "https://github.com/rahul420206/Synapx-Assignment"
-    },
-    icon: <Brain className="w-6 h-6 text-purple-400" />
-  },
-  {
-    title: "RFP Manager (GenAI)",
-    description: "Full-stack AI system that parses incoming emails via IMAP, uses GenAI to extract proposal details, and manages vendor bids. Features real SMTP email automation and PostgreSQL storage.",
-    tags: ["Node.js", "PostgreSQL", "IMAP/SMTP", "AI Agents"],
-    links: {
-      repo: "https://github.com/rahul420206/RFP-Manager"
-    },
-    icon: <Database className="w-6 h-6 text-blue-400" />
-  },
-  {
-    title: "Project & Task System",
-    description: "Enterprise-grade management system built with Spring Boot and Oracle DB. Features cascading task deletion, strict schema validation, and project export capabilities.",
-    tags: ["Java Spring Boot", "Oracle DB", "React", "Hibernate"],
-    links: {
-      repo: "https://github.com/rahul420206/Project-and-Task-Management-System"
-    },
-    icon: <Server className="w-6 h-6 text-green-400" />
-  },
-  {
-    title: "LLM-Based RAG Search",
-    description: "Retrieval-Augmented Generation system. Scrapes real-time web data, processes context, and feeds it to an LLM to generate accurate, cited answers via a Streamlit interface.",
-    tags: ["Python", "LangChain", "Flask", "RAG"],
-    links: {
-      repo: "https://github.com/rahul420206/LLM-based-RAG-Search"
-    },
-    icon: <Brain className="w-6 h-6 text-pink-400" />
-  }
-];
-
-// --- DATA: RESEARCH WORK ---
-const researchWork = [
-  {
-    title: "Influence Maximization in Social Networks",
-    description: "Deep dive into Graph Theory and Network Analysis. Implemented and optimized Greedy, CELF, and CELF++ algorithms to find influential nodes 300x faster than traditional methods.",
-    tags: ["Python", "Graph Theory", "Algorithms", "NetworkX"],
-    links: {
-      repo: "https://github.com/rahul420206/Self-Aware-Fairness-Influence-Maximization/blob/main/Final%20Report.pdf" // You might want to link the PDF directly if hosted
-    },
-    type: "Research Paper"
-  }
-];
+// Featured and research projects live in profile.ts (shared with the site assistant)
+const ICONS = { brain: Brain, database: Database, server: Server, scan: ScanText, gamepad: Gamepad2 } as const;
 
 // --- DATA: THE ARCHIVE (Small/Hiring Projects) ---
 // These are hidden by default and shown in the modal
@@ -98,7 +48,10 @@ const archivedProjects = [
   }
 ];
 
-const ProjectCard = ({ project, index }: { project: any, index: number }) => (
+const ProjectCard = ({ project, index }: { project: ProjectInfo, index: number }) => {
+  const { open } = useGame();
+  const Icon = ICONS[project.icon];
+  return (
   <motion.div
     initial={{ opacity: 0, y: 20 }}
     whileInView={{ opacity: 1, y: 0 }}
@@ -110,10 +63,20 @@ const ProjectCard = ({ project, index }: { project: any, index: number }) => (
     
     <div className="p-6 relative z-10 h-full flex flex-col">
       <div className="flex justify-between items-start mb-4">
-        <div className="p-2 bg-white/5 rounded-lg border border-white/10 group-hover:border-purple-500/30 transition-colors">
-          {project.icon}
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-white/5 rounded-lg border border-white/10 group-hover:border-purple-500/30 transition-colors">
+            <Icon className={`w-6 h-6 ${project.accent}`} />
+          </div>
+          {project.badge && (
+            <span className="text-[10px] font-mono tracking-wider uppercase px-2 py-1 rounded-full border border-cyan-400/30 bg-cyan-400/10 text-cyan-200">{project.badge}</span>
+          )}
         </div>
         <div className="flex gap-2">
+          {project.links.play && (
+            <button onClick={open} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-fuchsia-500/15 border border-fuchsia-400/40 text-fuchsia-200 hover:bg-fuchsia-500/25 text-xs font-mono tracking-wider transition-colors" title="Play now">
+              <Play size={14} /> PLAY
+            </button>
+          )}
           {project.links.demo && (
             <a href={project.links.demo} target="_blank" rel="noopener noreferrer" 
                className="p-2 hover:bg-white/10 rounded-full transition-colors text-gray-400 hover:text-white" title="Live Demo">
@@ -146,7 +109,8 @@ const ProjectCard = ({ project, index }: { project: any, index: number }) => (
       </div>
     </div>
   </motion.div>
-);
+  );
+};
 
 const ArchiveModal = ({ isOpen, onClose }: { isOpen: boolean, onClose: () => void }) => (
   <AnimatePresence>
@@ -222,25 +186,13 @@ const Projects = () => {
         </h2>
         <div className="h-1 w-20 bg-purple-500 rounded-full mb-6" />
         <p className="text-gray-400 text-lg max-w-2xl leading-relaxed">
-          A collection of high-impact projects focusing on AI Agents, Enterprise Systems, and Algorithmic Optimization.
+          AI products I ship at work, things I build for fun (including the game on this site), and research on algorithms.
         </p>
       </motion.div>
 
-      {/* --- INSERT YOUR INTERNSHIP PROJECTS HERE --- */}
-      {/* 
-         You mentioned keeping your internship projects as is. 
-         Add your existing <InternshipCard /> components or logic here. 
-         Example structure:
-         
-         <div className="mb-16">
-            <h3 className="text-2xl text-white mb-6 flex items-center gap-2"><Briefcase /> Professional Experience</h3>
-            <YourInternshipComponents />
-         </div>
-      */}
-
       {/* Featured Projects Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-12">
-        {featuredProjects.map((project, index) => (
+        {FEATURED_PROJECTS.map((project, index) => (
           <ProjectCard key={index} project={project} index={index} />
         ))}
       </div>
@@ -257,10 +209,10 @@ const Projects = () => {
         </div>
         <div className="relative z-10">
           <span className="text-purple-400 font-mono text-sm tracking-wider uppercase mb-2 block">Research & Algorithms</span>
-          <h3 className="text-2xl font-bold text-white mb-3">{researchWork[0].title}</h3>
-          <p className="text-gray-300 mb-6 max-w-3xl">{researchWork[0].description}</p>
+          <h3 className="text-2xl font-bold text-white mb-3">{RESEARCH.title}</h3>
+          <p className="text-gray-300 mb-6 max-w-3xl">{RESEARCH.description}</p>
           <a 
-            href={researchWork[0].links.repo}
+            href={RESEARCH.link}
             target="_blank"
             rel="noreferrer" 
             className="inline-flex items-center gap-2 text-white bg-white/10 hover:bg-white/20 px-4 py-2 rounded-lg transition-colors"

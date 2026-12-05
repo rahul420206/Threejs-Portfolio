@@ -22,12 +22,9 @@ const Navbar = () => {
   const handleNavClick = (id: string) => {
     playClick();
     setIsOpen(false);
-    triggerWarp(); // <--- TRIGGER THE WARP HERE
-    
+    // Jump to hyperspace, land on the section while the page is out of view, then decelerate in
     const element = document.getElementById(id.toLowerCase());
-    if (element) {
-      element.scrollIntoView({ behavior: 'smooth' });
-    }
+    triggerWarp(() => element?.scrollIntoView({ behavior: 'instant' as ScrollBehavior }));
   };
 
   return (

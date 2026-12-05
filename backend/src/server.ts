@@ -68,8 +68,11 @@ app.get('/api/thread', async (req, res) => {
 
 // Main chat endpoint
 app.post('/api/chat', async (req, res) => {
-  const { message } = req.body;
-  let threadId = req.session.threadId;
+  const { message, threadId: clientThreadId } = req.body;
+  // Session cookie first; otherwise the threadId the frontend keeps in localStorage
+  // (cookies don't always survive proxies, e.g. the local Vite proxy)
+  let threadId = req.session.threadId
+    || (typeof clientThreadId === 'string' && /^thread_[A-Za-z0-9]+$/.test(clientThreadId) ? clientThreadId : undefined);
 
   if (!threadId) {
     const thread = await project.agents.threads.create();

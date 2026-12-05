@@ -1,390 +1,692 @@
-import React, { useRef, useMemo, useState, useEffect } from 'react';
+import React, { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 import { Canvas, useFrame, useThree, ThreeEvent } from '@react-three/fiber';
-import { Points, PointMaterial } from '@react-three/drei';
 import * as THREE from 'three';
-import { useWarp } from './WarpContext';
-
-// ------------------------------------
-// SETTINGS
-// ------------------------------------
-const ROTATION_SPEED_X = 0.001;
-const ROTATION_SPEED_Y = 0.0005;
+import { makeRockGeometry, makeRockTextures } from './game/engine/rock';
+import { warpDrive } from './WarpContext';
+import { useGame } from './game/GameContext';
+import { sfx } from '../utils/sound';
 
 // ==========================================
-// 1. PROCEDURAL ROCK GEOMETRY (Smoother, Non-Pointy)
+// HYPERSPACE MODEL
+// The stars on screen ARE the warp effect. We fly forward through them: every star sits at its
+// real 3D position, and the view-space depth is shifted by the distance travelled (wrapping, so
+// stars that pass the camera reappear far ahead). Each star is drawn as a motion-blurred segment
+// between where it is now and where it was a moment ago, so near-centre stars stay short and
+// edge stars streak — exactly what forward motion looks like.
+// Every jump travels a whole number of wrap lengths, so when you land every star is back where
+// it started: same sky before and after, and a different-looking jump every time.
 // ==========================================
-function useRockGeometry() {
-  return useMemo(() => {
-    // Detail = 1 adds more faces (smoother, less blocky).
-    // Detail = 0 would be very sharp/low-poly.
-    const geometry = new THREE.DodecahedronGeometry(1, 1);
-    
-    const positionAttribute = geometry.attributes.position;
-    const vertex = new THREE.Vector3();
-    
-    for (let i = 0; i < positionAttribute.count; i++) {
-      vertex.fromBufferAttribute(positionAttribute, i);
-      
-      // Gentle distortion (0.2 range) to make it lumpy but NOT pointy
-      const distortion = (Math.random() - 0.5) * 0.2; 
-      vertex.normalize().multiplyScalar(1 + distortion);
-      
-      positionAttribute.setXYZ(i, vertex.x, vertex.y, vertex.z);
+const STAR_COUNT = 5000;
+const Z0 = -47; // wrap window in view space: [Z0, Z0 + ZL)
+const ZL = 92;
+const VMAX = 420; // world units per second at full warp
+const SHUTTER = 0.034; // seconds of motion blur
+const ACC_A = 60; // acceleration: a gentle push...
+const ACC_B = 7; // ...that runs away exponentially (the "snap" into hyperspace)
+
+const starVert = /* glsl */ `
+attribute vec2 aCorner;   // x: 0 tail / 1 head, y: -1 / +1 side
+attribute vec2 aInfo;     // x: size factor, y: brightness
+attribute vec3 aColor;
+uniform float uTravel, uShutter, uMotion, uScale, uSize, uPx;
+uniform vec2 uRes;
+varying vec2 vLocal;
+varying float vLen, vHw, vAlpha;
+varying vec3 vTail, vHead;
+const float Z0 = ${Z0.toFixed(1)};
+const float ZL = ${ZL.toFixed(1)};
+void main(){
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  float z = mod(mv.z + uTravel - Z0, ZL) + Z0;
+  if (z > -0.6) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vAlpha = 0.0; return; }
+  float zt = clamp(z - uShutter, Z0, z);
+  vec4 h = projectionMatrix * vec4(mv.xy, z, 1.0);
+  vec4 t = projectionMatrix * vec4(mv.xy, zt, 1.0);
+  vec2 hs = h.xy / h.w * 0.5 * uRes;
+  vec2 ts = t.xy / t.w * 0.5 * uRes;
+  vec2 axis = hs - ts;
+  float len = length(axis);
+  vec2 dir = len > 0.001 ? axis / len : vec2(1.0, 0.0);
+  vec2 nrm = vec2(-dir.y, dir.x);
+
+  // At rest: perspective-sized points. In motion: a constant on-screen width (no swelling stars)
+  float restPx = uSize * aInfo.x * uScale / -z;
+  float streakPx = uPx * (1.0 + 0.8 * aInfo.x);
+  float m = smoothstep(0.0, 0.2, uMotion);
+  float sizePx = mix(max(restPx, uPx), streakPx, m);
+  float hw = sizePx * 0.5;
+  float pad = hw + uPx * 1.5;
+  float along = aCorner.x * len + (aCorner.x * 2.0 - 1.0) * pad;
+  vec2 p = ts + dir * along + nrm * aCorner.y * pad;
+  // Real depth (of the head), so asteroids hide the stars behind them
+  gl_Position = vec4(p / (0.5 * uRes) * h.w, h.z, h.w);
+  vLocal = vec2(along, aCorner.y * pad);
+  vLen = len;
+  vHw = hw;
+
+  float fadeNear = smoothstep(-0.6, -5.0, z);
+  float fadeFar = mix(1.0, smoothstep(Z0, Z0 + 12.0, z), clamp(uMotion * 4.0, 0.0, 1.0));
+  float energy = pow(clamp(28.0 * uPx / max(len, 1.0), 0.0, 1.0), 0.4);   // long smears spread their light
+  float cover = mix(clamp(restPx / uPx, 0.3, 1.0), 1.0, m);                // sub-pixel stars are dimmer, not bigger
+  vAlpha = aInfo.y * fadeNear * fadeFar * mix(1.0, energy, m) * cover * (1.0 + 1.2 * uMotion);
+  // Light ahead of you is blue-shifted; the smear trails off into violet
+  vHead = mix(aColor, vec3(0.74, 0.88, 1.0), uMotion * 0.7);
+  vTail = mix(aColor, vec3(0.55, 0.45, 1.0), uMotion * 0.75);
+}`;
+
+const starFrag = /* glsl */ `
+varying vec2 vLocal;
+varying float vLen, vHw, vAlpha;
+varying vec3 vTail, vHead;
+void main(){
+  if (vAlpha <= 0.0) discard;
+  float dx = max(max(-vLocal.x, vLocal.x - vLen), 0.0);
+  float d = length(vec2(dx, vLocal.y));
+  float core = 1.0 - smoothstep(vHw - 0.5, vHw + 0.7, d);
+  float glow = exp(-d * d / max(vHw * vHw * 3.0, 0.6)) * 0.3;
+  float t = vLen > 0.5 ? clamp(vLocal.x / vLen, 0.0, 1.0) : 1.0;
+  float fall = mix(1.0, mix(0.06, 1.0, t * t), smoothstep(1.0, 12.0, vLen));
+  vec3 col = mix(vTail, vHead, t);
+  gl_FragColor = vec4(col * vAlpha * (core + glow) * fall, 1.0);
+}`;
+
+// Sonic-boom pressure ring + flash when we break into hyperspace, and tunnel vision at speed
+const boomVert = /* glsl */ `
+varying vec2 vP;
+void main(){ vP = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+const boomFrag = /* glsl */ `
+uniform float uT, uAspect, uMotion;
+varying vec2 vP;
+void main(){
+  vec2 p = vP * vec2(uAspect, 1.0);
+  float r = length(p);
+  // A fast, thin pressure front (it should be felt more than seen) and a brief white-out at the centre
+  float R = 0.06 + uT * 5.5;
+  float w = 0.012 + uT * 0.09;
+  float ring = exp(-pow((r - R) / w, 2.0)) * exp(-uT * 6.0);
+  float inner = exp(-pow((r - R * 0.93) / (w * 0.8), 2.0)) * exp(-uT * 7.0);
+  float flash = exp(-uT * 13.0) * exp(-r * r * 2.2);
+  vec3 add = vec3(0.8, 0.9, 1.0) * ring * 0.32 + vec3(0.55, 0.42, 1.0) * inner * 0.16 + vec3(0.92, 0.95, 1.0) * flash * 0.38;
+  float vignette = smoothstep(0.55, 1.5, r) * uMotion * 0.55;   // the edges close in at speed
+  gl_FragColor = vec4(add, vignette);
+}`;
+
+const mulberry32 = (seed: number) => () => {
+  seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+const StarField = () => {
+  const outer = useRef<THREE.Group>(null);
+  const inner = useRef<THREE.Mesh>(null);
+  const boom = useRef<THREE.Mesh>(null);
+  const { camera, size, gl, pointer } = useThree();
+  const ctl = useRef({ plan: null as null | { p0: number; S: number; T: number; m0: number; t: number }, last: 0, boomed: false, boomT: 99, time: 0 });
+
+  const mat = useMemo(() => new THREE.ShaderMaterial({
+    uniforms: {
+      uTravel: { value: 0 }, uShutter: { value: 0 }, uMotion: { value: 0 },
+      uScale: { value: 500 }, uSize: { value: 0.08 }, uPx: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) },
+    },
+    vertexShader: starVert,
+    fragmentShader: starFrag,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide, // quads are wound relative to each streak's direction
+  }), []);
+
+  const boomMat = useMemo(() => new THREE.ShaderMaterial({
+    uniforms: { uT: { value: 99 }, uAspect: { value: 1 }, uMotion: { value: 0 } },
+    vertexShader: boomVert,
+    fragmentShader: boomFrag,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    // Premultiplied: rgb adds light, alpha darkens what is behind (tunnel vision)
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+  }), []);
+
+  const geo = useMemo(() => {
+    const rnd = mulberry32(7);
+    const pos = new Float32Array(STAR_COUNT * 4 * 3);
+    const corner = new Float32Array(STAR_COUNT * 4 * 2);
+    const info = new Float32Array(STAR_COUNT * 4 * 2);
+    const color = new Float32Array(STAR_COUNT * 4 * 3);
+    const index = new Uint32Array(STAR_COUNT * 6);
+    const corners = [[0, -1], [0, 1], [1, -1], [1, 1]];
+    for (let i = 0; i < STAR_COUNT; i++) {
+      const theta = 2 * Math.PI * rnd();
+      const phi = Math.acos(2 * rnd() - 1);
+      const r = 20 + rnd() * 25;
+      const x = r * Math.sin(phi) * Math.cos(theta), y = r * Math.sin(phi) * Math.sin(theta), z = r * Math.cos(phi);
+      // Real skies: mostly white, some blue-white giants, some warm K/M stars; a few bright ones
+      const k = rnd();
+      const c = k < 0.14 ? [0.75, 0.85, 1.0] : k < 0.28 ? [1.0, 0.86, 0.7] : [1, 0.97, 0.94];
+      const sizeF = 0.7 + Math.pow(rnd(), 3) * 1.1;
+      const bright = 0.55 + rnd() * 0.45;
+      for (let q = 0; q < 4; q++) {
+        const v = i * 4 + q;
+        pos.set([x, y, z], v * 3);
+        corner.set(corners[q], v * 2);
+        info.set([sizeF, bright], v * 2);
+        color.set(c, v * 3);
+      }
+      const b = i * 4;
+      index.set([b, b + 1, b + 2, b + 1, b + 3, b + 2], i * 6);
     }
-
-    geometry.computeVertexNormals();
-    return geometry;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aCorner', new THREE.BufferAttribute(corner, 2));
+    g.setAttribute('aInfo', new THREE.BufferAttribute(info, 2));
+    g.setAttribute('aColor', new THREE.BufferAttribute(color, 3));
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+    return g;
   }, []);
-}
 
-// ==========================================
-// 2. INTRO ASTEROID (Deep Space -> Camera)
-// ==========================================
-const IntroAsteroid = ({ onComplete }: { onComplete: () => void }) => {
-  const ref = useRef<THREE.Mesh>(null);
-  const { viewport } = useThree();
-  const geometry = useRockGeometry();
+  const quad = useMemo(() => new THREE.PlaneGeometry(2, 2), []);
+  useEffect(() => () => { geo.dispose(); mat.dispose(); boomMat.dispose(); quad.dispose(); }, [geo, mat, boomMat, quad]);
 
-  // Random Uneven Scale (Potato Shape)
-  const scale = useMemo(() => [
-      1.2 + Math.random() * 0.3, 
-      1.0 + Math.random() * 0.3, 
-      1.1 + Math.random() * 0.3
-  ] as [number, number, number], []);
+  useFrame((state, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const c = ctl.current;
+    c.time += dt;
 
-  const initialPos = useMemo(() => new THREE.Vector3(
-      (Math.random() - 0.5) * viewport.width * 0.5,
-      (Math.random() - 0.5) * viewport.height * 0.5, 
-      -60 
-  ), [viewport]);
-
-  useFrame((state, delta) => {
-    if (!ref.current) return;
-    ref.current.rotation.x += delta * 0.5;
-    ref.current.rotation.y += delta * 0.5;
-    ref.current.position.z += 10 * delta; 
-
-    if (ref.current.position.z > 5) {
-      onComplete();
+    // ---- Drive: accelerate while engaged; otherwise glide to the next "home" point ----
+    let v = warpDrive.level * VMAX;
+    const kicked = warpDrive.level !== c.last;
+    if (warpDrive.target > 0.5) {
+      c.plan = null;
+      v = Math.min(VMAX, v + (ACC_A + ACC_B * v) * dt);
+      warpDrive.travel = (warpDrive.travel + v * dt) % ZL;
+      if (!c.boomed && v > VMAX * 0.45) { c.boomed = true; c.boomT = 0; sfx.warpBoom(); }
+    } else {
+      c.boomed = false;
+      const p = warpDrive.travel % ZL;
+      if ((!c.plan || kicked) && (v > 0.05 || p > 1e-3)) {
+        // Cubic Hermite from (here, current speed) to the next whole wrap, arriving at zero speed
+        const tmin = warpDrive.settle;
+        const S = Math.max(ZL, Math.ceil((p + v * tmin / 3) / ZL) * ZL);
+        const T = THREE.MathUtils.clamp((3 * (S - p)) / Math.max(v, 1e-3), tmin, tmin * 1.6);
+        c.plan = { p0: p, S, T, m0: v * T, t: 0 };
+      }
+      if (c.plan) {
+        const P = c.plan;
+        P.t += dt;
+        const s = Math.min(1, P.t / P.T), D = P.S - P.p0;
+        warpDrive.travel = P.p0 + D * (3 * s * s - 2 * s * s * s) + P.m0 * (s * s * s - 2 * s * s + s);
+        v = Math.max(0, (D * (6 * s - 6 * s * s) + P.m0 * (3 * s * s - 4 * s + 1)) / P.T);
+        if (s >= 1) { warpDrive.travel = 0; v = 0; c.plan = null; }
+      }
     }
+    warpDrive.level = v / VMAX;
+    c.last = warpDrive.level;
+    const m = warpDrive.level;
+
+    // ---- Uniforms ----
+    const dpr = state.gl.getPixelRatio();
+    const u = mat.uniforms;
+    u.uTravel.value = warpDrive.travel;
+    u.uShutter.value = v * SHUTTER;
+    u.uMotion.value = m;
+    u.uScale.value = size.height * dpr * 0.5;
+    u.uPx.value = Math.min(dpr, 2);
+    (u.uRes.value as THREE.Vector2).set(size.width * dpr, size.height * dpr);
+
+    // ---- Sky drift + pointer parallax (frozen while jumping) ----
+    if (inner.current) {
+      inner.current.rotation.x -= 0.055 * dt * (1 - m);
+      inner.current.rotation.y -= 0.028 * dt * (1 - m);
+    }
+    if (outer.current && m < 0.02) {
+      const o = outer.current.rotation;
+      const k = 1 - Math.exp(-2 * dt);
+      o.x += (-pointer.y * 0.03 - o.x) * k;
+      o.y += (pointer.x * 0.045 - o.y) * k;
+    }
+
+    // ---- Camera: wind-up squeeze, then the lens opens out; buffeting at speed ----
+    const cam = camera as THREE.PerspectiveCamera;
+    const windup = THREE.MathUtils.smoothstep(m, 0, 0.08) * (1 - THREE.MathUtils.smoothstep(m, 0.08, 0.3));
+    const fov = 60 - 5 * windup + 24 * m * m;
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    const shake = 0.0045 * THREE.MathUtils.smoothstep(m, 0.25, 1) + (c.boomT < 0.4 ? 0.012 * (1 - c.boomT / 0.4) : 0);
+    cam.rotation.set(
+      shake * Math.sin(c.time * 41.3) * Math.sin(c.time * 7.1),
+      shake * Math.sin(c.time * 37.7 + 1.3) * 0.8,
+      shake * 1.4 * Math.sin(c.time * 29.1 + 0.4)
+    );
+
+    // ---- Boom ring / tunnel vision ----
+    c.boomT += dt;
+    const bu = boomMat.uniforms;
+    bu.uT.value = c.boomT;
+    bu.uAspect.value = size.width / size.height;
+    bu.uMotion.value = m;
+    if (boom.current) boom.current.visible = c.boomT < 1.2 || m > 0.01;
   });
 
   return (
-    <mesh ref={ref} position={initialPos} scale={scale} geometry={geometry}>
-      <meshStandardMaterial color="#707070" roughness={0.8} flatShading />
-    </mesh>
+    <>
+      <group ref={outer}>
+        <mesh ref={inner} geometry={geo} material={mat} frustumCulled={false} renderOrder={1} />
+      </group>
+      <mesh ref={boom} geometry={quad} material={boomMat} frustumCulled={false} renderOrder={20} visible={false} />
+    </>
   );
 };
 
 // ==========================================
-// 3. FLOATING ASTEROID (Restored Movement Logic)
+// ASTEROIDS
+// Procedural rocks: fractal-noise lumps, impact craters with raised rims, and albedo that follows
+// the terrain (dark crater floors, bright rims). Lit like space: one hard key light, a violet rim,
+// almost no fill. Click one to shatter it.
 // ==========================================
-const FloatingAsteroid = ({ onComplete }: { onComplete: () => void }) => {
+// The same generator as the game's asteroids (rock.ts): a noise-displaced cube-sphere, squashed and
+// stretched per rock, with craters, plus tiling albedo and normal maps for cracks and grit.
+// Every rock that appears gets a brand-new random seed, so no two are ever the same shape.
+let rockMat: THREE.MeshStandardMaterial | null = null;
+const getRockMaterial = () => {
+  if (!rockMat) {
+    const tex = makeRockTextures(256);
+    tex.map.repeat.set(2, 2);
+    tex.normalMap.repeat.set(2, 2);
+    rockMat = new THREE.MeshStandardMaterial({
+      color: 0x8f867d, map: tex.map, normalMap: tex.normalMap, normalScale: new THREE.Vector2(1.6, 1.6),
+      roughness: 0.93, metalness: 0.02,
+    });
+  }
+  return rockMat;
+};
+const newSeed = () => Math.floor(Math.random() * 1e9);
+
+const isUiTarget = (e: ThreeEvent<MouseEvent | PointerEvent>) =>
+  !!(e.nativeEvent.target as HTMLElement | null)?.closest?.('a, button, input, textarea, select, label, [role="button"], nav');
+
+interface Burst { id: number; pos: THREE.Vector3; vel: THREE.Vector3; scale: number }
+
+const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => void; onShatter: (b: Omit<Burst, 'id'>) => void }) => {
   const ref = useRef<THREE.Mesh>(null);
-  const { viewport, camera, gl } = useThree();
-  const geometry = useRockGeometry();
+  const { viewport, camera } = useThree();
+  const geometry = useMemo(() => makeRockGeometry(newSeed(), intro ? 24 : 18), [intro]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  const s = useMemo(() => (intro ? 1.3 : 0.8 + Math.random() * 0.7), [intro]);
+  // Potato, peanut or slab: stretch each rock differently on top of its own noise
+  const scale = useMemo(() => {
+    const k = Math.random();
+    const long = k < 0.4 ? 1.35 + Math.random() * 0.4 : 1 + Math.random() * 0.3;
+    return [s * long, s * (0.75 + Math.random() * 0.3), s * (0.85 + Math.random() * 0.3)] as [number, number, number];
+  }, [s]);
+  const vel = useRef(new THREE.Vector3());
+  const spin = useRef(new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.4));
+  const limit = useRef(40);
+  const gone = useRef(false);
 
-  // --- SHAPE: Uneven, Lumpy Rock ---
-  const scale = useMemo(() => [
-    1.0 + Math.random() * 0.5, // Random width
-    0.8 + Math.random() * 0.5, // Random height
-    0.9 + Math.random() * 0.5  // Random depth
-  ] as [number, number, number], []);
-
-  // --- PHYSICS STATE ---
-  const velocity = useRef(new THREE.Vector3());
-  const rotSpeed = useRef({ x: 0, y: 0 });
-  const hasBeenHit = useRef(false);
-
-  // --- SPAWN LOGIC (Restored "Old Way") ---
-  const spawnData = useMemo(() => {
-    const zDepth = -20;
-    // Calculate visible screen size at this depth
-    const vFov = (camera as THREE.PerspectiveCamera).fov * (Math.PI / 180);
+  useEffect(() => {
+    const m = ref.current;
+    if (!m) return;
+    m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+    if (intro) {
+      // Out of the centre of deep space, straight at the camera
+      m.position.set((Math.random() - 0.5) * viewport.width * 0.5, (Math.random() - 0.5) * viewport.height * 0.5, -60);
+      vel.current.set(0, 0, 10);
+      spin.current.set(0.5, 0.5, 0.1);
+      return;
+    }
+    const zDepth = -18 - Math.random() * 10;
+    const vFov = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov);
     const height = 2 * Math.tan(vFov / 2) * (camera.position.z - zDepth);
     const width = height * viewport.aspect;
-    
-    // Spawn fully off-screen
-    const xBuffer = width / 2 + 5;
-    const yBuffer = height / 2 + 5;
-    const side = Math.floor(Math.random() * 4);
-    
-    let startPos = new THREE.Vector3();
-    let initialVel = new THREE.Vector3();
-    const speed = 2 + Math.random() * 2; 
-
-    switch(side) {
-        case 0: // Left -> Right
-            startPos.set(-xBuffer, (Math.random()-0.5)*height, zDepth);
-            initialVel.set(speed, (Math.random()-0.5), 0);
-            break;
-        case 1: // Right -> Left
-            startPos.set(xBuffer, (Math.random()-0.5)*height, zDepth);
-            initialVel.set(-speed, (Math.random()-0.5), 0);
-            break;
-        case 2: // Top -> Bottom
-            startPos.set((Math.random()-0.5)*width, yBuffer, zDepth);
-            initialVel.set((Math.random()-0.5), -speed, 0);
-            break;
-        case 3: // Bottom -> Top
-            startPos.set((Math.random()-0.5)*width, -yBuffer, zDepth);
-            initialVel.set((Math.random()-0.5), speed, 0);
-            break;
+    const xb = width / 2 + 4, yb = height / 2 + 4;
+    const speed = 1.6 + Math.random() * 2;
+    switch (Math.floor(Math.random() * 4)) {
+      case 0: m.position.set(-xb, (Math.random() - 0.5) * height, zDepth); vel.current.set(speed, (Math.random() - 0.5), 0); break;
+      case 1: m.position.set(xb, (Math.random() - 0.5) * height, zDepth); vel.current.set(-speed, (Math.random() - 0.5), 0); break;
+      case 2: m.position.set((Math.random() - 0.5) * width, yb, zDepth); vel.current.set((Math.random() - 0.5), -speed, 0); break;
+      default: m.position.set((Math.random() - 0.5) * width, -yb, zDepth); vel.current.set((Math.random() - 0.5), speed, 0);
     }
+    limit.current = Math.max(xb, yb) + 8;
+  }, [intro, viewport, camera]);
 
-    return { startPos, initialVel, limit: Math.max(xBuffer, yBuffer) + 10 };
-  }, [viewport, camera]);
-
-  // Apply initial physics once on mount
-  useEffect(() => {
-    if (ref.current) {
-        ref.current.position.copy(spawnData.startPos);
-        velocity.current.copy(spawnData.initialVel);
-        rotSpeed.current = { 
-            x: (Math.random() - 0.5) * 1, 
-            y: (Math.random() - 0.5) * 1 
-        };
+  useFrame((_, raw) => {
+    const m = ref.current;
+    if (!m || gone.current) return;
+    const dt = Math.min(raw, 0.05);
+    m.position.addScaledVector(vel.current, dt);
+    m.position.z += warpDrive.level * VMAX * dt; // in hyperspace, rocks whip past with the stars
+    m.rotation.x += spin.current.x * dt;
+    m.rotation.y += spin.current.y * dt;
+    m.rotation.z += spin.current.z * dt;
+    if (Math.abs(m.position.x) > limit.current || Math.abs(m.position.y) > limit.current || m.position.z > 4) {
+      gone.current = true;
+      onDone();
     }
-  }, [spawnData]);
+  });
 
-  // --- INTERACTION: Deflect ---
-  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+  const shatter = (e: ThreeEvent<MouseEvent>) => {
+    if (isUiTarget(e) || gone.current || !ref.current) return;
     e.stopPropagation();
-    hasBeenHit.current = true;
-
-    // Kick it away with random rotation
-    velocity.current.set(
-        (Math.random() - 0.5) * 15, 
-        (Math.random() - 0.5) * 15, 
-        -10 - Math.random() * 10
-    );
-    rotSpeed.current.x = (Math.random() - 0.5) * 10;
-    rotSpeed.current.y = (Math.random() - 0.5) * 10;
-    
-    gl.domElement.style.cursor = 'auto';
+    gone.current = true;
+    document.body.style.cursor = '';
+    onShatter({ pos: ref.current.position.clone(), vel: vel.current.clone(), scale: s });
+    onDone();
   };
 
-  useFrame((state, delta) => {
-    if (!ref.current) return;
-
-    // Move
-    ref.current.position.addScaledVector(velocity.current, delta);
-    
-    // Rotate
-    ref.current.rotation.x += rotSpeed.current.x * delta;
-    ref.current.rotation.y += rotSpeed.current.y * delta;
-
-    // Check Bounds
-    const limit = hasBeenHit.current ? 60 : spawnData.limit;
-    if (Math.abs(ref.current.position.x) > limit || 
-        Math.abs(ref.current.position.y) > limit || 
-        ref.current.position.z < -100) {
-        onComplete();
-    }
-  });
-
   return (
-    <mesh 
-        ref={ref} 
-        scale={scale}
-        geometry={geometry}
-        onClick={handleClick}
-        onPointerOver={() => { gl.domElement.style.cursor = 'grab'; }}
-        onPointerOut={() => { gl.domElement.style.cursor = 'auto'; }}
-    >
-      <meshStandardMaterial 
-        color="#777777" 
-        roughness={0.9} 
-        metalness={0.1} 
-        flatShading={true} 
-      />
-    </mesh>
+    <mesh
+      ref={ref}
+      scale={scale}
+      geometry={geometry}
+      material={getRockMaterial()}
+      onClick={shatter}
+      onPointerOver={e => { if (!isUiTarget(e)) document.body.style.cursor = 'crosshair'; }}
+      onPointerOut={() => { document.body.style.cursor = ''; }}
+    />
   );
 };
 
-// ==========================================
-// 4. MANAGER (Intro -> Wait -> Float -> Wait)
-// ==========================================
-const AsteroidManager = () => {
-    const [phase, setPhase] = useState<'intro' | 'waiting' | 'floating'>('intro');
-    const [spawnKey, setSpawnKey] = useState(0); 
-
-    useEffect(() => {
-        if (phase === 'waiting') {
-            const delay = 3000 + Math.random() * 3000;
-            const timer = setTimeout(() => {
-                setSpawnKey(k => k + 1);
-                setPhase('floating');
-            }, delay);
-            return () => clearTimeout(timer);
-        }
-    }, [phase]);
-
-    return (
-        <>
-            <ambientLight intensity={0.4} />
-            <directionalLight position={[15, 10, 5]} intensity={1.5} color="#ffffff" />
-            <directionalLight position={[-10, -5, -5]} intensity={0.5} color="#444466" />
-
-            {phase === 'intro' && <IntroAsteroid onComplete={() => setPhase('waiting')} />}
-            {phase === 'floating' && <FloatingAsteroid key={spawnKey} onComplete={() => setPhase('waiting')} />}
-        </>
-    );
-};
-
-// ==========================================
-// 5. STAR FIELD
-// ==========================================
-const StarField = (props: any) => {
-  const ref = useRef<THREE.Points>(null);
-  const { mouse, viewport } = useThree();
-  const { isWarping } = useWarp();
-  const speedRef = useRef(0);
-  const colorRef = useRef(new THREE.Color("white"));
-  const wasWarping = useRef(false);
-
-  const count = 5000;
-  const SPHERE_R_MIN = 20;
-  const SPHERE_R_MAX = 45;
-
-  // Generate initial spherical positions
-  const [positions, initialPositions, initialColors] = useMemo(() => {
-    const posArray = new Float32Array(count * 3);
-    const initPosArray = new Float32Array(count * 3);
-    const colArray = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      const theta = 2 * Math.PI * Math.random();
-      const phi = Math.acos(2 * Math.random() - 1);
-      const r = SPHERE_R_MIN + Math.random() * (SPHERE_R_MAX - SPHERE_R_MIN);
-      const x = r * Math.sin(phi) * Math.cos(theta);
-      const y = r * Math.sin(phi) * Math.sin(theta);
-      const z = r * Math.cos(phi);
-      posArray[i * 3] = x;
-      posArray[i * 3 + 1] = y;
-      posArray[i * 3 + 2] = z;
-      // Store original positions for reset
-      initPosArray[i * 3] = x;
-      initPosArray[i * 3 + 1] = y;
-      initPosArray[i * 3 + 2] = z;
-      colArray[i * 3] = 1; colArray[i * 3 + 1] = 1; colArray[i * 3 + 2] = 1;
-    }
-    return [posArray, initPosArray, colArray];
+const Shatter = ({ burst, onDone }: { burst: Burst; onDone: (id: number) => void }) => {
+  const group = useRef<THREE.Group>(null);
+  const light = useRef<THREE.PointLight>(null);
+  const age = useRef(0);
+  const mat = useMemo(() => { const m = getRockMaterial().clone(); m.transparent = true; return m; }, []);
+  const pieces = useMemo(() => Array.from({ length: 7 + Math.floor(Math.random() * 4) }, () => {
+    const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+    const sc = burst.scale * (0.16 + Math.random() * 0.22);
+    return {
+      geo: makeRockGeometry(newSeed(), 5),
+      off: dir.clone().multiplyScalar(burst.scale * 0.4),
+      vel: dir.multiplyScalar(2.5 + Math.random() * 5).add(burst.vel),
+      spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(8),
+      scale: [sc * (0.8 + Math.random() * 0.5), sc, sc * (0.7 + Math.random() * 0.5)] as [number, number, number],
+    };
+  }), [burst]);
+  const dust = useMemo(() => {
+    const n = 90, p = new Float32Array(n * 3), vel: THREE.Vector3[] = [];
+    for (let i = 0; i < n; i++) vel.push(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(1 + Math.random() * 4.5));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    const m = new THREE.PointsMaterial({ color: '#b9b0c9', size: 0.07, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    return { g, m, vel };
   }, []);
 
-  useFrame((state, delta) => {
-    if (!ref.current) return;
-    
-    // Gentle ambient rotation
-    ref.current.rotation.x -= ROTATION_SPEED_X;
-    ref.current.rotation.y -= ROTATION_SPEED_Y;
+  useEffect(() => {
+    sfx.explosion(Math.min(3, 1 + burst.scale));
+    return () => { mat.dispose(); dust.g.dispose(); dust.m.dispose(); pieces.forEach(pc => pc.geo.dispose()); };
+  }, [burst, mat, dust, pieces]);
 
-    // Smooth speed transition
-    const targetSpeed = isWarping ? 80.0 : 0; 
-    speedRef.current = THREE.MathUtils.lerp(speedRef.current, targetSpeed, isWarping ? 0.08 : 0.03);
-
-    // Smooth color transition
-    const targetColor = isWarping ? new THREE.Color("#00ffff") : new THREE.Color("#ffffff");
-    colorRef.current.lerp(targetColor, 0.05);
-    
-    if (ref.current.material instanceof THREE.Material) {
-        // @ts-ignore
-        (ref.current.material as THREE.PointsMaterial).color.copy(colorRef.current);
-    }
-
-    const posArr = ref.current.geometry.attributes.position.array as Float32Array;
-
-    // During warp: move stars toward the camera (positive Z) and recycle them behind
-    if (speedRef.current > 0.1) {
-        for (let i = 0; i < count; i++) {
-            const ix = i * 3;
-            const iy = i * 3 + 1;
-            const iz = i * 3 + 2;
-
-            // Move star toward camera along Z
-            posArr[iz] += speedRef.current * delta;
-
-            // When star passes the camera, respawn it far behind with
-            // a spread that matches a cylindrical tunnel (not a flat plane)
-            if (posArr[iz] > 10) {
-                const angle = Math.random() * Math.PI * 2;
-                const radius = 2 + Math.random() * 40;
-                posArr[ix] = Math.cos(angle) * radius;
-                posArr[iy] = Math.sin(angle) * radius;
-                posArr[iz] = -40 - Math.random() * 20;
-            }
-        }
-        ref.current.geometry.attributes.position.needsUpdate = true;
-        wasWarping.current = true;
-    }
-    // After warp ends: smoothly restore stars to their original spherical positions
-    else if (wasWarping.current) {
-        let restored = 0;
-        for (let i = 0; i < count; i++) {
-            const ix = i * 3;
-            const iy = i * 3 + 1;
-            const iz = i * 3 + 2;
-            
-            posArr[ix] = THREE.MathUtils.lerp(posArr[ix], initialPositions[ix], 0.02);
-            posArr[iy] = THREE.MathUtils.lerp(posArr[iy], initialPositions[iy], 0.02);
-            posArr[iz] = THREE.MathUtils.lerp(posArr[iz], initialPositions[iz], 0.02);
-
-            // Check if star is close enough to its original position
-            const dx = posArr[ix] - initialPositions[ix];
-            const dy = posArr[iy] - initialPositions[iy];
-            const dz = posArr[iz] - initialPositions[iz];
-            if (dx * dx + dy * dy + dz * dz < 0.5) restored++;
-        }
-        ref.current.geometry.attributes.position.needsUpdate = true;
-        // Once most stars are back, stop updating
-        if (restored > count * 0.95) {
-            wasWarping.current = false;
-        }
-    }
-
-    // Mouse parallax (only when not warping)
-    if (!isWarping) {
-        const x = (mouse.x * viewport.width) / 50;
-        const y = (mouse.y * viewport.height) / 50;
-        ref.current.rotation.x += y * 0.001;
-        ref.current.rotation.y += x * 0.001;
-    }
+  useFrame((_, raw) => {
+    const dt = Math.min(raw, 0.05);
+    age.current += dt;
+    const a = age.current;
+    const g = group.current;
+    if (!g) return;
+    g.children.forEach((child, i) => {
+      const pc = pieces[i];
+      if (!pc) return;
+      child.position.copy(burst.pos).add(pc.off).addScaledVector(pc.vel, a);
+      child.position.z += warpDrive.level * VMAX * dt;
+      child.rotation.x += pc.spin.x * dt;
+      child.rotation.y += pc.spin.y * dt;
+    });
+    mat.opacity = 1 - THREE.MathUtils.smoothstep(a, 1.8, 2.8);
+    const p = dust.g.getAttribute('position') as THREE.BufferAttribute;
+    const drift = 1 - Math.exp(-a * 1.6);
+    dust.vel.forEach((dv, i) => p.setXYZ(i, burst.pos.x + dv.x * drift, burst.pos.y + dv.y * drift, burst.pos.z + dv.z * drift));
+    p.needsUpdate = true;
+    dust.m.opacity = 0.8 * Math.exp(-a * 1.4);
+    if (light.current) light.current.intensity = 60 * Math.exp(-a * 9);
+    if (a > 2.9) onDone(burst.id);
   });
 
   return (
-    <group>
-      <Points ref={ref} positions={positions} colors={initialColors} stride={3} frustumCulled={false}>
-        <PointMaterial
-          transparent
-          color="#ffffff" 
-          size={0.08}
-          sizeAttenuation={true}
-          depthWrite={false}
-          blending={THREE.AdditiveBlending}
-        />
-      </Points>
-    </group>
+    <>
+      <group ref={group}>
+        {pieces.map((pc, i) => <mesh key={i} geometry={pc.geo} material={mat} scale={pc.scale} position={burst.pos} />)}
+      </group>
+      <points geometry={dust.g} material={dust.m} frustumCulled={false} />
+      <pointLight ref={light} position={burst.pos} color="#ffb070" intensity={60} distance={14} decay={2} />
+    </>
   );
+};
+
+const AsteroidManager = () => {
+  const [rocks, setRocks] = useState<{ id: number; intro?: boolean }[]>([{ id: 0, intro: true }]);
+  const [bursts, setBursts] = useState<Burst[]>([]);
+  const nextId = useRef(1);
+
+  // When the sky is clear, wait a few seconds and send in one rock (sometimes a pair)
+  useEffect(() => {
+    if (rocks.length) return;
+    const t = window.setTimeout(() => {
+      const n = Math.random() < 0.3 ? 2 : 1;
+      setRocks(Array.from({ length: n }, () => ({ id: nextId.current++ })));
+    }, 3000 + Math.random() * 3000);
+    return () => window.clearTimeout(t);
+  }, [rocks.length]);
+
+  const removeRock = useCallback((id: number) => setRocks(r => r.filter(x => x.id !== id)), []);
+  const addBurst = useCallback((b: Omit<Burst, 'id'>) => setBursts(list => [...list, { ...b, id: nextId.current++ }]), []);
+  const removeBurst = useCallback((id: number) => setBursts(list => list.filter(b => b.id !== id)), []);
+
+  return (
+    <>
+      <ambientLight intensity={0.05} />
+      <hemisphereLight args={['#7f95ff', '#140b22', 0.22]} />
+      {/* Grazing key light: the terminator runs across the rocks and shows off the relief */}
+      <directionalLight position={[14, 7, 3]} intensity={3.2} color="#fff1e0" />
+      <directionalLight position={[-10, 3, -9]} intensity={1.8} color="#8b5cf6" />
+      {rocks.map(r => <Rock key={r.id} intro={r.intro} onDone={() => removeRock(r.id)} onShatter={addBurst} />)}
+      {bursts.map(b => <Shatter key={b.id} burst={b} onDone={removeBurst} />)}
+    </>
+  );
+};
+
+// ==========================================
+// COMETS
+// Occasional, slow, and physically plausible: the coma glows (with the green tint of C2 that real
+// comets show), the blue ion tail points straight away from the Sun whatever the comet is doing,
+// and the dust tail curves: dust is shed with the comet's own orbital motion, pushed gently
+// anti-sunward, so older dust lags behind the nucleus. The Sun is where the key light comes from.
+// ==========================================
+const SUN_DIR = new THREE.Vector3(14, 7, 3).normalize();
+const COMET_MAX = 2600;
+
+const cometVert = /* glsl */ `
+attribute float aAlpha;
+attribute float aSize;
+attribute vec3 aColor;
+uniform float uScale, uFade;
+varying float vAlpha;
+varying vec3 vColor;
+void main(){
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = max(1.0, aSize * uScale / -mv.z);
+  vAlpha = aAlpha * uFade;
+  vColor = aColor;
+}`;
+const cometFrag = /* glsl */ `
+varying float vAlpha;
+varying vec3 vColor;
+void main(){
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float d = dot(c, c);
+  if (d > 1.0) discard;
+  gl_FragColor = vec4(vColor * vAlpha * exp(-d * 3.0), 1.0);
+}`;
+
+const Comet = ({ onDone }: { onDone: () => void }) => {
+  const { size, gl, camera, viewport } = useThree();
+  const coma = useRef<THREE.Sprite>(null);
+  const state = useMemo(() => {
+    // Enter from one side at a slight angle, crossing in ~18-26 s, behind the asteroids
+    const z = -30 - Math.random() * 8;
+    const dist = (camera.position.z - z);
+    const h = 2 * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2)) * dist;
+    const w = h * viewport.aspect;
+    const fromLeft = Math.random() < 0.5;
+    const start = new THREE.Vector3((fromLeft ? -1 : 1) * (w / 2 + 6), (Math.random() * 0.8 - 0.2) * h * 0.45, z);
+    const end = new THREE.Vector3((fromLeft ? 1 : -1) * (w / 2 + 14), (Math.random() * 0.8 - 0.4) * h * 0.45, z + (Math.random() - 0.5) * 6);
+    const travel = 18 + Math.random() * 8;
+    const vel = end.clone().sub(start).divideScalar(travel);
+    return { pos: start, vel, travel, t: 0, emit: 0, head: 0 };
+  }, [camera, viewport]);
+
+  const sys = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    const pos = new Float32Array(COMET_MAX * 3);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(COMET_MAX), 1));
+    g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(COMET_MAX), 1));
+    g.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(COMET_MAX * 3), 3));
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uScale: { value: 500 }, uFade: { value: 1 } },
+      vertexShader: cometVert, fragmentShader: cometFrag,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    const p = Array.from({ length: COMET_MAX }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 1, life: 1, ion: false, size: 1 }));
+    // Soft radial glow for the coma
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const ctx = c.getContext('2d')!;
+    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.15, 'rgba(200,255,225,0.75)');
+    grad.addColorStop(0.45, 'rgba(110,220,190,0.22)');
+    grad.addColorStop(1, 'rgba(60,160,150,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(c);
+    const comaMat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    return { g, m, p, tex, comaMat };
+  }, []);
+  useEffect(() => () => { sys.g.dispose(); sys.m.dispose(); sys.tex.dispose(); sys.comaMat.dispose(); }, [sys]);
+
+  useFrame((_, raw) => {
+    const dt = Math.min(raw, 0.05);
+    const st = state;
+    st.t += dt;
+    const warp = warpDrive.level;
+    st.pos.addScaledVector(st.vel, dt);
+    const alive = st.t < st.travel;
+    // Shed gas and dust (not while jumping: the comet is left behind)
+    if (alive && warp < 0.05) {
+      st.emit += dt * 420;
+      while (st.emit >= 1) {
+        st.emit -= 1;
+        const q = sys.p[st.head];
+        st.head = (st.head + 1) % COMET_MAX;
+        const ion = Math.random() < 0.42;
+        const r = () => (Math.random() - 0.5);
+        q.x = st.pos.x + r() * 0.15; q.y = st.pos.y + r() * 0.15; q.z = st.pos.z + r() * 0.15;
+        if (ion) {
+          const push = 7.5 + Math.random() * 2.5;
+          q.vx = st.vel.x * 0.95 - SUN_DIR.x * push + r() * 0.12;
+          q.vy = st.vel.y * 0.95 - SUN_DIR.y * push + r() * 0.12;
+          q.vz = st.vel.z * 0.95 - SUN_DIR.z * push + r() * 0.12;
+          q.life = 3.2 + Math.random() * 1.2;
+          q.size = 0.16 + Math.random() * 0.08;
+        } else {
+          const push = 1.1 + Math.random() * 1.3;
+          q.vx = st.vel.x * 0.8 - SUN_DIR.x * push + r() * 0.35;
+          q.vy = st.vel.y * 0.8 - SUN_DIR.y * push + r() * 0.35;
+          q.vz = st.vel.z * 0.8 - SUN_DIR.z * push + r() * 0.35;
+          q.life = 4.5 + Math.random() * 2.5;
+          q.size = 0.35 + Math.random() * 0.3;
+        }
+        q.ion = ion;
+        q.age = 0;
+      }
+    }
+    const P = sys.g.attributes.position as THREE.BufferAttribute;
+    const A = sys.g.attributes.aAlpha as THREE.BufferAttribute;
+    const S = sys.g.attributes.aSize as THREE.BufferAttribute;
+    const C = sys.g.attributes.aColor as THREE.BufferAttribute;
+    let live = 0;
+    sys.p.forEach((q, i) => {
+      q.age += dt;
+      const k = q.age / q.life;
+      if (k >= 1) { A.setX(i, 0); return; }
+      live++;
+      q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
+      q.z += warp * VMAX * dt;
+      P.setXYZ(i, q.x, q.y, q.z);
+      const fade = Math.min(1, q.age * 6) * Math.pow(1 - k, 1.6);
+      A.setX(i, fade * (q.ion ? 0.22 : 0.11));
+      S.setX(i, q.size * (1 + k * (q.ion ? 1.2 : 3.2)));
+      if (q.ion) C.setXYZ(i, 0.45, 0.66, 1.0); else C.setXYZ(i, 1.0, 0.9 - k * 0.12, 0.74 - k * 0.15);
+    });
+    P.needsUpdate = A.needsUpdate = S.needsUpdate = C.needsUpdate = true;
+    sys.m.uniforms.uScale.value = size.height * gl.getPixelRatio() * 0.5;
+    sys.m.uniforms.uFade.value = 1 - THREE.MathUtils.smoothstep(warp, 0, 0.12);
+    if (coma.current) {
+      coma.current.position.copy(st.pos);
+      coma.current.visible = alive;
+      coma.current.scale.setScalar(1.5 + Math.sin(st.t * 1.7) * 0.06);
+      sys.comaMat.opacity = 0.95 * (1 - THREE.MathUtils.smoothstep(warp, 0, 0.12));
+    }
+    if (!alive && live === 0) onDone();
+  });
+
+  return (
+    <>
+      <points geometry={sys.g} material={sys.m} frustumCulled={false} renderOrder={2} />
+      <sprite ref={coma} material={sys.comaMat} renderOrder={3} />
+    </>
+  );
+};
+
+const CometManager = () => {
+  const [comet, setComet] = useState(0);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (visible) return;
+    // First one shortly after you arrive, then now and again
+    const t = window.setTimeout(() => { setComet(c => c + 1); setVisible(true); }, comet === 0 ? 9000 + Math.random() * 7000 : 35000 + Math.random() * 35000);
+    return () => window.clearTimeout(t);
+  }, [visible, comet]);
+  return visible ? <Comet key={comet} onDone={() => setVisible(false)} /> : null;
+};
+
+// Pointer events come from the whole page (the content sits above the canvas), but not during the game
+const EventGate = ({ enabled }: { enabled: boolean }) => {
+  const setEvents = useThree(s => s.setEvents);
+  useEffect(() => { setEvents({ enabled }); }, [enabled, setEvents]);
+  return null;
 };
 
 const Background3D = () => {
+  const { active, launching } = useGame();
+  // Keep drawing for a moment after the game appears, so the streaks underneath its fade-in keep moving
+  const [asleep, setAsleep] = useState(false);
+  useEffect(() => {
+    if (!active) { setAsleep(false); return; }
+    const t = window.setTimeout(() => setAsleep(true), 750);
+    return () => window.clearTimeout(t);
+  }, [active]);
+
   return (
-    <div className="fixed inset-0 z-[-1] pointer-events-auto">
+    <div className="fixed inset-0 z-[-1]">
       <Canvas
+        // The game has its own renderer, so this one sleeps while it is open
+        frameloop={asleep ? 'never' : 'always'}
         camera={{ position: [0, 0, 1], fov: 60 }}
         gl={{ antialias: true, alpha: true }}
         dpr={[1, 2]}
-        raycaster={{ params: {
-          Points: { threshold: 0.5 },
-          Mesh: undefined,
-          Line: {
-            threshold: 0
-          },
-          LOD: undefined,
-          Sprite: undefined
-        } }}
+        eventSource={document.getElementById('root') ?? undefined}
+        eventPrefix="client"
       >
         <color attach="background" args={['#000000']} />
+        <EventGate enabled={!active && !launching} />
         <StarField />
+        <CometManager />
         <AsteroidManager />
       </Canvas>
       <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/60 pointer-events-none" />

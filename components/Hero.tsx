@@ -57,7 +57,7 @@ const Hero = () => {
 
             {/* --- FUTURISTIC RESUME BUTTON --- */}
             <a 
-              href="https://drive.google.com/file/d/1ytg8Qm2kMZ2_iNlhw0-3m_Po19yupGB5/view" // REPLACE THIS WITH YOUR ACTUAL RESUME PATH
+              href={PERSONAL_INFO.social[3].url}
               target="_blank"
               rel="noopener noreferrer"
               onMouseEnter={playHover}

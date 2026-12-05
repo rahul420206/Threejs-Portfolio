@@ -8,21 +8,12 @@ export default defineConfig(({ mode }) => {
       server: {
         port: 3000,
         host: '0.0.0.0',
-        // --- ADD THIS PROXY SECTION ---
-        proxy: {
-          '/api': {
-            target: 'http://localhost:5000',
-            changeOrigin: true,
-            secure: false,
-          },
-        },
-        // -----------------------------
+        // /api/ask (the optional AI assistant) is a Netlify Function. Plain `npm run dev` doesn't serve
+        // it and the assistant falls back to on-page answers; run `npx netlify dev` to test it locally.
       },
       plugins: [react()],
-      define: {
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
-      },
+      // No `define` for API keys: anything inlined here ships to every visitor's browser.
+      // Secrets belong in Netlify environment variables, read by netlify/functions only.
       resolve: {
         alias: {
           '@': path.resolve(__dirname, '.'),
