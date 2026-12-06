@@ -103,12 +103,80 @@ export const sweep = (duration: number, volume: number, from: number, to: number
   src.stop(t + duration + 0.05);
 };
 
+// ---------------------------------------------------------------------------
+// Recorded effects: Kenney "Sci-fi Sounds" (CC0), AAC in public/sounds. They load after the first
+// click or key press (browsers only allow audio after a gesture anyway); until then, or if a file
+// can't be decoded, callers fall back to the synthesized versions.
+// ---------------------------------------------------------------------------
+const SAMPLE_FILES = {
+  laser: ['laserSmall_000', 'laserSmall_001', 'laserSmall_002'],
+  laserHeavy: ['laserLarge_000'],
+  enemyLaser: ['laserRetro_000', 'laserRetro_001'],
+  crunch: ['explosionCrunch_000', 'explosionCrunch_001', 'explosionCrunch_002', 'explosionCrunch_003'],
+  boom: ['lowFrequency_explosion_000', 'lowFrequency_explosion_001'],
+  impact: ['impactMetal_000', 'impactMetal_001'],
+  shield: ['forceField_000'],
+  thruster: ['thrusterFire_000'],
+} as const;
+export type SampleName = keyof typeof SAMPLE_FILES;
+const buffers: Partial<Record<SampleName, AudioBuffer[]>> = {};
+let samplesRequested = false;
+
+export const loadSamples = () => {
+  if (samplesRequested) return;
+  const ac = getCtx();
+  if (!ac) return;
+  samplesRequested = true;
+  (Object.keys(SAMPLE_FILES) as SampleName[]).forEach(name => {
+    SAMPLE_FILES[name].forEach(file => {
+      fetch(`/sounds/${file}.m4a`)
+        .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then(data => ac.decodeAudioData(data))
+        .then(buf => { (buffers[name] ??= []).push(buf); })
+        .catch(() => { /* keep the synth fallback */ });
+    });
+  });
+};
+if (typeof window !== 'undefined') {
+  const kick = () => { loadSamples(); window.removeEventListener('pointerdown', kick); window.removeEventListener('keydown', kick); };
+  window.addEventListener('pointerdown', kick);
+  window.addEventListener('keydown', kick);
+}
+
+/** Plays a recorded effect (random variant, slight pitch variation). Returns false if it isn't loaded. */
+export const playSample = (name: SampleName, opts: { volume?: number; rate?: number; jitter?: number; duration?: number; delay?: number } = {}) => {
+  const ac = getCtx();
+  const list = buffers[name];
+  if (!ac || !master || !list?.length) return false;
+  if (muted) return true;
+  const { volume = 0.5, rate = 1, jitter = 0.06, duration, delay = 0 } = opts;
+  const t = ac.currentTime + delay;
+  const src = ac.createBufferSource();
+  src.buffer = list[Math.floor(Math.random() * list.length)];
+  src.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * jitter);
+  const g = ac.createGain();
+  g.gain.setValueAtTime(volume, t);
+  if (duration) {
+    g.gain.setValueAtTime(volume, t + duration * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.001, t + duration);
+  }
+  src.connect(g);
+  g.connect(master);
+  src.start(t);
+  if (duration) src.stop(t + duration + 0.05);
+  return true;
+};
+
 export const sfx = {
   hover: () => tone('sine', 400, 600, 0.1, 0.05),
   click: () => tone('triangle', 300, 100, 0.15, 0.1),
   laser: () => tone('square', 1400 + Math.random() * 200, 140, 0.12, 0.05),
   // size: 1 (small) .. 3 (big) — bigger rocks boom lower and longer
   explosion: (size = 2) => {
+    if (playSample('crunch', { volume: 0.5 + size * 0.08, rate: 1.15 - size * 0.1 })) {
+      playSample('boom', { volume: 0.25 + size * 0.1, rate: 1.2 - size * 0.12 });
+      return;
+    }
     noise(0.25 + size * 0.15, 0.35, 1800 + size * 400);
     tone('sine', 140 - size * 20, 30, 0.3 + size * 0.1, 0.4);
   },

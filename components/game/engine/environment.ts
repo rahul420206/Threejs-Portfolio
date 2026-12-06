@@ -287,6 +287,12 @@ export class Environment {
     this.dust.geometry.attributes.position.needsUpdate = true;
   }
 
+  /** The scrolling rocks and dust belong to the old rail mode; free flight brings its own */
+  setRail(on: boolean) {
+    this.rocks.forEach(r => { r.visible = on; });
+    this.dust.visible = on;
+  }
+
   // Where the sun lands on screen (uv) and how visible it is — drives the lens flare
   sunOnScreen(camera: THREE.PerspectiveCamera, out: THREE.Vector3) {
     this.tmpV.copy(SUN_DIR).multiplyScalar(SKY_DISTANCE).add(camera.position).project(camera);

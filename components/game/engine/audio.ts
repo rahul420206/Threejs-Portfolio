@@ -1,6 +1,7 @@
-import { getAudio, noise, tone } from '../../../utils/sound';
+import { getAudio, noise, playSample, tone } from '../../../utils/sound';
 
-// All sound is synthesized with the Web Audio API — no audio files.
+// Weapons, hits and explosions use recorded CC0 effects (Kenney) when they've loaded; everything
+// else, and the fallback, is synthesized with the Web Audio API.
 
 const bandNoise = (duration: number, volume: number, from: number, to: number, q = 1.2) => {
   const a = getAudio();
@@ -24,23 +25,31 @@ const bandNoise = (duration: number, volume: number, from: number, to: number, q
 
 export const gsfx = {
   laser: () => {
+    if (playSample('laser', { volume: 0.22, jitter: 0.08 })) return;
     tone('sawtooth', 1500 + Math.random() * 250, 260, 0.09, 0.028);
     tone('square', 760, 190, 0.07, 0.016);
   },
-  enemyShot: () => tone('square', 320, 110, 0.16, 0.022),
+  enemyShot: () => { if (!playSample('enemyLaser', { volume: 0.12, rate: 0.85, jitter: 0.1 })) tone('square', 320, 110, 0.16, 0.022); },
   explosion: (size = 1) => {
+    if (playSample('crunch', { volume: Math.min(0.75, 0.32 + size * 0.1), rate: Math.max(0.7, 1.15 - size * 0.08) })) {
+      if (size >= 1.5) playSample('boom', { volume: Math.min(0.7, 0.15 + size * 0.1), rate: Math.max(0.6, 1.1 - size * 0.08) });
+      return;
+    }
     noise(0.3 + size * 0.22, Math.min(0.5, 0.22 + size * 0.09), 1500 + size * 500);
     tone('sine', 150 - Math.min(90, size * 22), 28, 0.35 + size * 0.14, Math.min(0.5, 0.25 + size * 0.07));
   },
   shieldHit: () => {
+    if (playSample('shield', { volume: 0.22, rate: 1.4, duration: 0.35 })) return;
     tone('sine', 900, 240, 0.22, 0.12);
     bandNoise(0.2, 0.12, 3200, 900, 3);
   },
   hullHit: () => {
+    if (playSample('impact', { volume: 0.5 })) { playSample('crunch', { volume: 0.2, rate: 1.4, duration: 0.4 }); return; }
     noise(0.5, 0.42, 800);
     tone('sawtooth', 160, 38, 0.45, 0.2);
   },
   missile: () => {
+    if (playSample('thruster', { volume: 0.35, rate: 1.3, duration: 0.9 })) return;
     bandNoise(0.7, 0.2, 500, 3600, 0.8);
     tone('sawtooth', 110, 380, 0.5, 0.05);
   },

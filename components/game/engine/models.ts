@@ -81,7 +81,7 @@ export async function createAssets(lowDetail: boolean, pause: () => Promise<void
   return { rockGeos, rockMat, hullMat, darkMat, enemyMat, bossMat, glassMat, glowTex, violetGlow, cyanGlow, redGlow, orangeGlow, dispose };
 }
 
-function flameMaterial(core: THREE.Color, edge: THREE.Color) {
+export function flameMaterial(core: THREE.Color, edge: THREE.Color) {
   return new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uPower: { value: 1 }, uCore: { value: core }, uEdge: { value: edge } },
     vertexShader: flameVert,
@@ -93,14 +93,14 @@ function flameMaterial(core: THREE.Color, edge: THREE.Color) {
   });
 }
 
-function flameGeometry(radius: number) {
+export function flameGeometry(radius: number) {
   const g = new THREE.CylinderGeometry(radius * 0.08, radius, 1, 14, 1, true);
   g.translate(0, 0.5, 0);
   g.rotateX(Math.PI / 2); // wide end at z = 0, tip at z = +1
   return g;
 }
 
-function glowSprite(a: Assets, color: THREE.Color, size: number) {
+export function glowSprite(a: Assets, color: THREE.Color, size: number) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({
     map: a.glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
   }));

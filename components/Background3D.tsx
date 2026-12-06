@@ -345,11 +345,11 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
     const width = height * viewport.aspect;
     const xb = width / 2 + 4, yb = height / 2 + 4;
     const speed = 1.6 + Math.random() * 2;
-    switch (Math.floor(Math.random() * 4)) {
-      case 0: m.position.set(-xb, (Math.random() - 0.5) * height, zDepth); vel.current.set(speed, (Math.random() - 0.5), 0); break;
-      case 1: m.position.set(xb, (Math.random() - 0.5) * height, zDepth); vel.current.set(-speed, (Math.random() - 0.5), 0); break;
-      case 2: m.position.set((Math.random() - 0.5) * width, yb, zDepth); vel.current.set((Math.random() - 0.5), -speed, 0); break;
-      default: m.position.set((Math.random() - 0.5) * width, -yb, zDepth); vel.current.set((Math.random() - 0.5), speed, 0);
+    // From the sides (or occasionally from above), always drifting a little downwards
+    switch (Math.floor(Math.random() * 5)) {
+      case 0: case 1: m.position.set(-xb, Math.random() * height * 0.45, zDepth); vel.current.set(speed, -(0.25 + Math.random() * 0.6), 0); break;
+      case 2: case 3: m.position.set(xb, Math.random() * height * 0.45, zDepth); vel.current.set(-speed, -(0.25 + Math.random() * 0.6), 0); break;
+      default: m.position.set((Math.random() - 0.5) * width * 0.8, yb, zDepth); vel.current.set((Math.random() - 0.5) * 1.2, -speed * 0.8, 0);
     }
     limit.current = Math.max(xb, yb) + 8;
   }, [intro, viewport, camera]);
@@ -489,156 +489,162 @@ const AsteroidManager = () => {
 };
 
 // ==========================================
-// COMETS
-// Occasional, slow, and physically plausible: the coma glows (with the green tint of C2 that real
-// comets show), the blue ion tail points straight away from the Sun whatever the comet is doing,
-// and the dust tail curves: dust is shed with the comet's own orbital motion, pushed gently
-// anti-sunward, so older dust lags behind the nucleus. The Sun is where the key light comes from.
+// COMETS (the movie kind)
+// A white-hot head with an anamorphic flare and a long, straight, tapered streak that fades
+// through blue to violet, shedding a few sparks. Fast, on a downward diagonal, and rare.
 // ==========================================
-const SUN_DIR = new THREE.Vector3(14, 7, 3).normalize();
-const COMET_MAX = 2600;
+const streakVert = /* glsl */ `
+attribute float aT;     // 0 at the head, 1 at the end of the tail
+attribute float aSide;  // -1 / +1 across the streak
+varying float vT;
+varying float vSide;
+void main(){
+  vT = aT; vSide = aSide;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+const streakFrag = /* glsl */ `
+uniform float uAlpha;
+uniform float uCore;
+varying float vT;
+varying float vSide;
+void main(){
+  float across = 1.0 - vSide * vSide;
+  float along = pow(1.0 - vT, uCore);
+  vec3 hot = vec3(1.0, 0.98, 0.95);
+  vec3 cyan = vec3(0.55, 0.85, 1.0);
+  vec3 violet = vec3(0.55, 0.4, 1.0);
+  vec3 col = mix(mix(hot, cyan, smoothstep(0.0, 0.35, vT)), violet, smoothstep(0.35, 1.0, vT));
+  gl_FragColor = vec4(col * along * across * uAlpha, 1.0);
+}`;
 
-const cometVert = /* glsl */ `
-attribute float aAlpha;
-attribute float aSize;
-attribute vec3 aColor;
-uniform float uScale, uFade;
-varying float vAlpha;
-varying vec3 vColor;
-void main(){
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  gl_Position = projectionMatrix * mv;
-  gl_PointSize = max(1.0, aSize * uScale / -mv.z);
-  vAlpha = aAlpha * uFade;
-  vColor = aColor;
-}`;
-const cometFrag = /* glsl */ `
-varying float vAlpha;
-varying vec3 vColor;
-void main(){
-  vec2 c = gl_PointCoord * 2.0 - 1.0;
-  float d = dot(c, c);
-  if (d > 1.0) discard;
-  gl_FragColor = vec4(vColor * vAlpha * exp(-d * 3.0), 1.0);
-}`;
+const makeStreak = (alpha: number, core: number) => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(4 * 3), 3));
+  g.setAttribute('aT', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 1]), 1));
+  g.setAttribute('aSide', new THREE.BufferAttribute(new Float32Array([-1, 1, -1, 1]), 1));
+  g.setIndex([0, 1, 2, 1, 3, 2]);
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uAlpha: { value: alpha }, uCore: { value: core } },
+    vertexShader: streakVert, fragmentShader: streakFrag,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.frustumCulled = false;
+  return mesh;
+};
+
+const glowTexture = (stops: [number, string][]) => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  stops.forEach(([o, col]) => grad.addColorStop(o, col));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+};
 
 const Comet = ({ onDone }: { onDone: () => void }) => {
-  const { size, gl, camera, viewport } = useThree();
-  const coma = useRef<THREE.Sprite>(null);
-  const state = useMemo(() => {
-    // Enter from one side at a slight angle, crossing in ~18-26 s, behind the asteroids
-    const z = -30 - Math.random() * 8;
-    const dist = (camera.position.z - z);
+  const { camera, viewport } = useThree();
+  const head = useRef<THREE.Group>(null);
+  const sparks = useRef<THREE.Points>(null);
+  const st = useMemo(() => {
+    const z = -32 - Math.random() * 6;
+    const dist = camera.position.z - z;
     const h = 2 * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2)) * dist;
     const w = h * viewport.aspect;
     const fromLeft = Math.random() < 0.5;
-    const start = new THREE.Vector3((fromLeft ? -1 : 1) * (w / 2 + 6), (Math.random() * 0.8 - 0.2) * h * 0.45, z);
-    const end = new THREE.Vector3((fromLeft ? 1 : -1) * (w / 2 + 14), (Math.random() * 0.8 - 0.4) * h * 0.45, z + (Math.random() - 0.5) * 6);
-    const travel = 18 + Math.random() * 8;
-    const vel = end.clone().sub(start).divideScalar(travel);
-    return { pos: start, vel, travel, t: 0, emit: 0, head: 0 };
+    // Enter high on one side, leave low on the other: always falling
+    const start = new THREE.Vector3((fromLeft ? -1 : 1) * (w / 2 + 6), h * (0.22 + Math.random() * 0.25), z);
+    const drop = THREE.MathUtils.degToRad(16 + Math.random() * 18);
+    const dir = new THREE.Vector3((fromLeft ? 1 : -1) * Math.cos(drop), -Math.sin(drop), 0).normalize();
+    const crossing = w + 40;
+    const duration = 1.7 + Math.random() * 0.9;
+    return { pos: start, dir, speed: crossing / duration, duration, t: 0, len: 22 + Math.random() * 10, head: 0 };
   }, [camera, viewport]);
 
-  const sys = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    const pos = new Float32Array(COMET_MAX * 3);
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(COMET_MAX), 1));
-    g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(COMET_MAX), 1));
-    g.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(COMET_MAX * 3), 3));
-    const m = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 500 }, uFade: { value: 1 } },
-      vertexShader: cometVert, fragmentShader: cometFrag,
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    });
-    const p = Array.from({ length: COMET_MAX }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 1, life: 1, ion: false, size: 1 }));
-    // Soft radial glow for the coma
-    const c = document.createElement('canvas');
-    c.width = c.height = 64;
-    const ctx = c.getContext('2d')!;
-    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grad.addColorStop(0, 'rgba(255,255,255,1)');
-    grad.addColorStop(0.15, 'rgba(200,255,225,0.75)');
-    grad.addColorStop(0.45, 'rgba(110,220,190,0.22)');
-    grad.addColorStop(1, 'rgba(60,160,150,0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 64, 64);
-    const tex = new THREE.CanvasTexture(c);
-    const comaMat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    return { g, m, p, tex, comaMat };
+  const parts = useMemo(() => {
+    const glow = makeStreak(0.22, 1.2);
+    const core = makeStreak(1.0, 2.2);
+    const headTex = glowTexture([[0, 'rgba(255,255,255,1)'], [0.12, 'rgba(235,245,255,0.95)'], [0.35, 'rgba(140,200,255,0.35)'], [1, 'rgba(80,120,255,0)']]);
+    const flareTex = glowTexture([[0, 'rgba(200,225,255,0.9)'], [0.5, 'rgba(120,170,255,0.18)'], [1, 'rgba(80,120,255,0)']]);
+    const headMat = new THREE.SpriteMaterial({ map: headTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const flareMat = new THREE.SpriteMaterial({ map: flareTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.7 });
+    const N = 90;
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    const sm = new THREE.PointsMaterial({ color: '#cfe6ff', size: 0.09, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const sp = Array.from({ length: N }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0 }));
+    return { glow, core, headMat, flareMat, headTex, flareTex, sg, sm, sp };
   }, []);
-  useEffect(() => () => { sys.g.dispose(); sys.m.dispose(); sys.tex.dispose(); sys.comaMat.dispose(); }, [sys]);
+  useEffect(() => () => {
+    [parts.glow, parts.core].forEach(m => { m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
+    [parts.headMat, parts.flareMat, parts.sm].forEach(m => m.dispose());
+    [parts.headTex, parts.flareTex].forEach(t => t.dispose());
+    parts.sg.dispose();
+  }, [parts]);
 
-  useFrame((_, raw) => {
+  const v = useMemo(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), perp: new THREE.Vector3(), view: new THREE.Vector3() }), []);
+  const setStreak = (mesh: THREE.Mesh, headPos: THREE.Vector3, len: number, w0: number, w1: number) => {
+    const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
+    v.view.copy(camera.position).sub(headPos).normalize();
+    v.perp.crossVectors(st.dir, v.view).normalize();
+    v.b.copy(headPos).addScaledVector(st.dir, -len);
+    pos.setXYZ(0, headPos.x - v.perp.x * w0, headPos.y - v.perp.y * w0, headPos.z - v.perp.z * w0);
+    pos.setXYZ(1, headPos.x + v.perp.x * w0, headPos.y + v.perp.y * w0, headPos.z + v.perp.z * w0);
+    pos.setXYZ(2, v.b.x - v.perp.x * w1, v.b.y - v.perp.y * w1, v.b.z - v.perp.z * w1);
+    pos.setXYZ(3, v.b.x + v.perp.x * w1, v.b.y + v.perp.y * w1, v.b.z + v.perp.z * w1);
+    pos.needsUpdate = true;
+  };
+
+  useFrame((state, raw) => {
     const dt = Math.min(raw, 0.05);
-    const st = state;
     st.t += dt;
-    const warp = warpDrive.level;
-    st.pos.addScaledVector(st.vel, dt);
-    const alive = st.t < st.travel;
-    // Shed gas and dust (not while jumping: the comet is left behind)
-    if (alive && warp < 0.05) {
-      st.emit += dt * 420;
-      while (st.emit >= 1) {
-        st.emit -= 1;
-        const q = sys.p[st.head];
-        st.head = (st.head + 1) % COMET_MAX;
-        const ion = Math.random() < 0.42;
-        const r = () => (Math.random() - 0.5);
-        q.x = st.pos.x + r() * 0.15; q.y = st.pos.y + r() * 0.15; q.z = st.pos.z + r() * 0.15;
-        if (ion) {
-          const push = 7.5 + Math.random() * 2.5;
-          q.vx = st.vel.x * 0.95 - SUN_DIR.x * push + r() * 0.12;
-          q.vy = st.vel.y * 0.95 - SUN_DIR.y * push + r() * 0.12;
-          q.vz = st.vel.z * 0.95 - SUN_DIR.z * push + r() * 0.12;
-          q.life = 3.2 + Math.random() * 1.2;
-          q.size = 0.16 + Math.random() * 0.08;
-        } else {
-          const push = 1.1 + Math.random() * 1.3;
-          q.vx = st.vel.x * 0.8 - SUN_DIR.x * push + r() * 0.35;
-          q.vy = st.vel.y * 0.8 - SUN_DIR.y * push + r() * 0.35;
-          q.vz = st.vel.z * 0.8 - SUN_DIR.z * push + r() * 0.35;
-          q.life = 4.5 + Math.random() * 2.5;
-          q.size = 0.35 + Math.random() * 0.3;
-        }
-        q.ion = ion;
-        q.age = 0;
-      }
+    st.pos.addScaledVector(st.dir, st.speed * dt);
+    const fade = (1 - THREE.MathUtils.smoothstep(warpDrive.level, 0, 0.1)) * THREE.MathUtils.smoothstep(st.t, 0, 0.15);
+    // The tail draws out behind the head as it streaks in
+    const len = st.len * THREE.MathUtils.smoothstep(st.t, 0, 0.35);
+    setStreak(parts.core, st.pos, len, 0.3, 0.02);
+    setStreak(parts.glow, st.pos, len * 0.85, 1.3, 0.1);
+    (parts.core.material as THREE.ShaderMaterial).uniforms.uAlpha.value = 1.1 * fade;
+    (parts.glow.material as THREE.ShaderMaterial).uniforms.uAlpha.value = 0.22 * fade;
+    if (head.current) {
+      head.current.position.copy(st.pos);
+      const flicker = 1 + Math.sin(state.clock.elapsedTime * 40) * 0.06;
+      head.current.children[0].scale.setScalar(3.2 * flicker);
+      head.current.children[1].scale.set(14 * flicker, 0.4, 1);
+      parts.headMat.opacity = fade;
+      parts.flareMat.opacity = 0.65 * fade;
     }
-    const P = sys.g.attributes.position as THREE.BufferAttribute;
-    const A = sys.g.attributes.aAlpha as THREE.BufferAttribute;
-    const S = sys.g.attributes.aSize as THREE.BufferAttribute;
-    const C = sys.g.attributes.aColor as THREE.BufferAttribute;
-    let live = 0;
-    sys.p.forEach((q, i) => {
-      q.age += dt;
-      const k = q.age / q.life;
-      if (k >= 1) { A.setX(i, 0); return; }
-      live++;
-      q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
-      q.z += warp * VMAX * dt;
-      P.setXYZ(i, q.x, q.y, q.z);
-      const fade = Math.min(1, q.age * 6) * Math.pow(1 - k, 1.6);
-      A.setX(i, fade * (q.ion ? 0.22 : 0.11));
-      S.setX(i, q.size * (1 + k * (q.ion ? 1.2 : 3.2)));
-      if (q.ion) C.setXYZ(i, 0.45, 0.66, 1.0); else C.setXYZ(i, 1.0, 0.9 - k * 0.12, 0.74 - k * 0.15);
+    // A few sparks peel off the head (no smoke)
+    const pos = parts.sg.attributes.position as THREE.BufferAttribute;
+    if (Math.random() < dt * 40) {
+      const q = parts.sp[st.head];
+      st.head = (st.head + 1) % parts.sp.length;
+      q.p.copy(st.pos);
+      q.v.copy(st.dir).multiplyScalar(-st.speed * 0.15).add(v.a.set((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, 0));
+      q.life = 0.5;
+    }
+    parts.sp.forEach((q, i) => {
+      q.life -= dt;
+      if (q.life <= 0) { pos.setXYZ(i, 0, 0, 1e5); return; }
+      q.p.addScaledVector(q.v, dt);
+      pos.setXYZ(i, q.p.x, q.p.y, q.p.z);
     });
-    P.needsUpdate = A.needsUpdate = S.needsUpdate = C.needsUpdate = true;
-    sys.m.uniforms.uScale.value = size.height * gl.getPixelRatio() * 0.5;
-    sys.m.uniforms.uFade.value = 1 - THREE.MathUtils.smoothstep(warp, 0, 0.12);
-    if (coma.current) {
-      coma.current.position.copy(st.pos);
-      coma.current.visible = alive;
-      coma.current.scale.setScalar(1.5 + Math.sin(st.t * 1.7) * 0.06);
-      sys.comaMat.opacity = 0.95 * (1 - THREE.MathUtils.smoothstep(warp, 0, 0.12));
-    }
-    if (!alive && live === 0) onDone();
+    pos.needsUpdate = true;
+    parts.sm.opacity = 0.9 * fade;
+    if (st.t > st.duration + 0.6) onDone();
   });
 
   return (
     <>
-      <points geometry={sys.g} material={sys.m} frustumCulled={false} renderOrder={2} />
-      <sprite ref={coma} material={sys.comaMat} renderOrder={3} />
+      <primitive object={parts.glow} />
+      <primitive object={parts.core} />
+      <group ref={head}>
+        <sprite material={parts.headMat} />
+        <sprite material={parts.flareMat} />
+      </group>
+      <points ref={sparks} geometry={parts.sg} material={parts.sm} frustumCulled={false} />
     </>
   );
 };
@@ -648,8 +654,10 @@ const CometManager = () => {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     if (visible) return;
-    // First one shortly after you arrive, then now and again
-    const t = window.setTimeout(() => { setComet(c => c + 1); setVisible(true); }, comet === 0 ? 9000 + Math.random() * 7000 : 35000 + Math.random() * 35000);
+    // Rare on purpose: the first one a while after you arrive, then every few minutes
+    const quick = new URLSearchParams(window.location.search).has('comet'); // ?comet: show one right away (handy for previews)
+    const delay = quick && comet === 0 ? 2500 : comet === 0 ? 25000 + Math.random() * 20000 : 120000 + Math.random() * 120000;
+    const t = window.setTimeout(() => { setComet(c => c + 1); setVisible(true); }, delay);
     return () => window.clearTimeout(t);
   }, [visible, comet]);
   return visible ? <Comet key={comet} onDone={() => setVisible(false)} /> : null;

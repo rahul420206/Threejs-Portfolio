@@ -1,0 +1,2 @@
+Starfighter models: "Ultimate Spaceships" by Quaternius (https://quaternius.com), CC0 1.0 (public domain).
+Textures were downscaled to 1024px JPEG for the web.

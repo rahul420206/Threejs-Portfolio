@@ -19,46 +19,51 @@ The background uses the same rock generator as the game (`components/game/engine
 
 ### 🎯 Interactive Physics
 
-Click an asteroid (anywhere on the page, even over the text) to shatter it into tumbling fragments with a dust cloud and an impact flash. In hyperspace, rocks whip past with the stars. The first rock comes straight out of the centre of deep space at you.
+Click an asteroid (anywhere on the page, even over the text) to shatter it into tumbling fragments with a dust cloud, an impact flash and a recorded explosion. In hyperspace, rocks whip past with the stars. The first rock comes straight out of the centre of deep space at you.
 
 ### ☄️ Comets
 
-Every so often a comet drifts across the sky, modelled on real ones: a coma with the green tint of C2, a blue ion tail that points straight away from the Sun, and a curved, yellowish dust tail that lags behind along the orbit.
+Once in a while (every few minutes) a comet streaks across the sky the way films show it: a white-hot head with an anamorphic flare and a long, straight, tapered tail fading through blue to violet, falling on a diagonal. Add `?comet` to the URL to see one right away.
 
-### 🎮 PERIHELION — a space combat game inside the portfolio
+### 🎮 PERIHELION: LAST LIGHT — a free-flight space combat game inside the portfolio
 
-Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the camera, the starfield jumps to hyperspace while the game builds out of sight, and you drop out of warp beside your ship.
+Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the camera, the starfield jumps to hyperspace while the game loads, and you drop out of warp beside the Perihelion Relay.
 
-- **Choose your route, never pause** — after every sector, 2–3 **jump gates** fly at you. Each shows where it leads (Assault, Asteroid Storm, Mine Nebula, ☠ Elite Hunt, Salvage Run) and the upgrade it carries; steer through one to take both. The HUD mirrors the gates so you can read them early. (Design references: Hades' reward-preview doors, Star Fox 64's branching routes, FTL's route map.)
-- **Upgrades mid-flight** — 14 upgrades (spread cannons, phase bolts, wingman drones, shield capacitors, nanite repair, tractor field…) with rarity tiers and levels. Besides the gates, elites and the Dreadnought drop **upgrade cores** that apply the moment you fly into them (Risk of Rain-style), with a toast instead of a menu
-- **Enemies** — drone formations, kamikazes, gunships, chain-reacting **mine fields** and **Lancer** snipers with telegraphed beams. Every fourth sector a **Dreadnought** warps in; at half health it enrages and fires rotating plasma spirals
-- **Loot** — kills drop score shards that fly to you, plus repair, overdrive, missile and nova pickups
-- **NOVA** — a meter charged by kills; release it to wipe the screen
-- **Juice** — aim assist, hit markers, combo multiplier up to x8, kill-streak callouts, hit-stop, screen shake, a sector name and colour grade per sector
-- **Skill crystals** carry the real skills from `constants.ts` — fly through them to recover them
-- **Difficulty** (Cadet / Pilot / Ace), an end-of-run **rank** (S–D), run stats and a local **top-5 leaderboard**
-- **Controls** for mouse/keyboard, **gamepad** and touch screens
+**The story (original):** the Relay is the only link between the outer colonies and the rest of humanity, and Warlord Kael Voss of the Obsidian Armada wants it dark. You're Nova, the last pilot on station, with your wingman Juno and Commander Hale on the radio. Five acts, each with a clear objective:
+
+1. **Scramble:** dogfight raiders at the sensor buoys.
+2. **Hold the line:** stop three escorted bombers before their torpedoes hit the relay (you can shoot torpedoes down).
+3. **Dread Sovereign:** a dreadnought drops out of hyperspace. Destroy its shield generators under flak while its hangar launches fighters. Voss jams your radar.
+4. **The chase:** Voss flees into the asteroid belt, dropping mines. Stay on his tail; at half health he turns to fight with two Black Talon aces.
+5. **Last light:** the dreadnought tries to ram the relay. Blow both reactor cores before the timer runs out, then finish Voss in a duel.
+
+**How it plays**
+- **Free flight anywhere** in a 3D combat zone (station, asteroid belt, dreadnought, planet), not a fixed path. Arcade flight model: slower is tighter, boost trades turning for speed, a little drift in hard turns.
+- **No hold-to-win:** lasers overheat (fire in bursts), enemies evade, break off and come back for attack runs, aces pop flares against your missiles, and enemy missiles force you to use your own flares or break hard.
+- **Lock-on missiles**, a **lead pip** that shows where to aim, target cycling, a **radar** (with up/down contacts), off-screen markers, and a **full map** (M).
+- **Visible damage:** ships smoke, catch fire, char and spark as they take hits (yours too); fighters go down in a spinning death spiral before they explode; the dreadnought breaks apart in a chain of explosions.
+- **Repairs:** fly slowly near the relay and its drones patch your hull and reload missiles.
+- **Checkpoints** at each act (Continue from the title screen), Cadet/Pilot/Ace difficulty, rank, a local leaderboard, and 12 optional skill crystals hidden around the zone.
+- **Controls:** mouse/keyboard, gamepad and touch (virtual stick + buttons).
 
 | | Desktop | Gamepad | Touch |
 |---|---|---|---|
-| Fly & aim | Mouse (or WASD / arrows) | Left stick | Drag |
-| Fire | Hold click (or X) | RT | Automatic |
-| Missiles | E or right-click | B / LB | MISSILE |
-| NOVA | Q | Y | NOVA |
-| Barrel roll | Space | A | ROLL |
-| Boost | Shift | RB | BOOST |
-| Pause | Esc or P | Start | Pause button |
+| Steer | Mouse (virtual stick) or arrows | Left stick | Left thumb drag |
+| Lasers | Hold click | RT | FIRE |
+| Missile (lock first) | Right-click or E | A | MSL |
+| Throttle | W / S | Right stick | auto |
+| Roll | A / D | LB / RB | |
+| Boost | Shift | LT | BOOST |
+| Flares | F | B | FLARE |
+| Evasive roll | Space | Y | |
+| Next target | T or middle-click | X | TGT |
+| Map / pause | M / Esc | Back / Start | buttons |
 
-**Under the hood:** everything is generated in code at load time — no model, texture or audio files — so the whole game is a ~53 kB (gzipped) lazy-loaded chunk that normal visitors never download.
+**Assets:** starfighters from Quaternius' *Ultimate Spaceships* pack and sound effects from Kenney's *Sci-fi Sounds*, both **CC0** (public domain, free for commercial use). Models are in `public/models` (OBJ + 1024px textures), sounds in `public/sounds` (AAC). The station, dreadnought, planet, nebula, rocks and effects are generated in code. Everything loads only when someone opens the game.
 
-- **Seamless launch:** the engine builds in small steps between frames and compiles every shader in parallel (`compileAsync`) while the page is in hyperspace, so the jump never stutters; the game is revealed already in warp.
-- **Rendering:** its own Three.js renderer with an HDR pipeline (MSAA → bloom → a final pass with lens flare, radial blur, chromatic fringing, colour grade, ACES tone mapping and film grain). The portfolio's background canvas sleeps while the game runs.
-- **World:** the nebula is a shader baked once into a cube map (also used for reflections); the planet, its atmosphere and rings — including the shadows they cast on each other — are fragment shaders; rocks are noise-displaced cube-spheres with generated normal maps.
-- **Performance:** instanced meshes and pooled effects, a 7,000-particle ring buffer, and dynamic resolution that drops the pixel ratio if the frame rate falls below ~48 fps.
-- **Audio:** sound effects, engine hum and a small generative soundtrack, all synthesized with the Web Audio API.
-- **React:** the engine keeps its own state and exposes a tiny store; only the HUD subscribes to it, so the page never re-renders during play.
+**Under the hood:** own Three.js renderer with an HDR pipeline (bloom, lens flare, motion blur, colour grade, ACES); shaders compile in parallel while the page is in hyperspace; steering-behaviour AI (pursuit with lead, break-offs, jinking, obstacle avoidance); per-frame HUD (radar, brackets, lead pip) drawn on a 2D canvas so React only re-renders a few times a second; dynamic resolution on slow GPUs.
 
-Code lives in `components/game/` (`engine/` is the game, `GameOverlay.tsx` the HUD, `engine/upgrades.ts` the upgrades, routes, difficulty, sectors and leaderboard). The previous asteroid-clicker game mode is archived, unused, in `components/game/legacy/`.
+Code: `components/game/engine/Game.ts` (engine), `ships.ts` (model loading), `station.ts`, `story.ts` (script and dialogue), `GameOverlay.tsx` (HUD).
 
 ### ⚡ Hyperspace navigation
 

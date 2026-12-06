@@ -1,64 +1,56 @@
-import type { Difficulty, LeaderEntry, Rarity } from './upgrades';
+import type { Difficulty, LeaderEntry } from './upgrades';
 
-export type Phase = 'title' | 'playing' | 'paused' | 'over';
+export type Phase = 'title' | 'playing' | 'paused' | 'map' | 'failed' | 'victory';
+export type Speaker = 'HALE' | 'JUNO' | 'VOSS';
 
-export interface UpgradeCard { id: string; name: string; desc: string; level: number; max: number; rarity: Rarity; tag: string }
+export interface Banner { id: number; title: string; sub?: string; tone: 'info' | 'warn' | 'good' }
+export interface Comms { id: number; speaker: Speaker; text: string }
+export interface Objective { title: string; count?: string; progress?: number; timer?: number; bar?: { label: string; value: number; tone: 'good' | 'warn' | 'boss' } }
+export interface MapBlip { x: number; z: number; kind: 'player' | 'enemy' | 'ally' | 'station' | 'capital' | 'objective' | 'crystal' | 'voss' | 'belt'; heading?: number; r?: number; label?: string }
+export interface RunResult { score: number; time: number; kills: number; accuracy: number; damage: number; skills: number; rank: string }
 
-/** A jump gate on offer, left to right as they appear in space */
-export interface RouteCard { kind: string; name: string; blurb: string; css: string; hard: boolean; upgrade: UpgradeCard | null }
-
-/** "Upgrade acquired" card, shown briefly without stopping play */
-export interface Toast extends UpgradeCard { key: number; source: string }
-
-export interface Banner {
-  id: number;
-  title: string;
-  sub?: string;
-  tone: 'info' | 'warn' | 'good';
-}
-
-// Everything the React HUD needs. The 3D side never re-renders React directly:
-// it patches this snapshot and the HUD subscribes to it.
+// Everything the React HUD needs. The engine patches this snapshot a few times a second;
+// per-frame things (radar, target brackets, lead pip) are drawn by the engine on its own canvas.
 export interface Snapshot {
   phase: Phase;
   ready: boolean;
   arriving: boolean;
-  score: number;
-  mult: number;
-  wave: number;
-  shield: number; // 0..100
+  touch: boolean;
+  pad: boolean;
+  act: number;
+  actTitle: string;
+  objective: Objective | null;
+  comms: Comms | null;
+  banner: Banner | null;
   hull: number; // 0..100
+  shield: number; // 0..100
+  heat: number; // 0..100
+  overheated: boolean;
   boost: number; // 0..100
+  speed: number;
+  throttle: number; // 0..1
   missiles: number;
   maxMissiles: number;
-  rollReady: boolean;
+  flares: number;
+  maxFlares: number;
+  lock: 'none' | 'locking' | 'locked';
+  incoming: boolean;
+  jammed: boolean;
+  repairing: boolean;
+  warning: string | null;
+  target: { name: string; hp: number; dist: number; hostile: boolean } | null;
+  score: number;
+  kills: number;
   skills: string[];
   totalSkills: number;
-  banner: Banner | null;
-  boss: { name: string; hp: number } | null;
-  kills: number;
-  shots: number;
-  hits: number;
-  highScore: number;
-  isNewHigh: boolean;
-  damageTick: number;
-  touch: boolean;
-  shieldMax: number;
-  hullMax: number;
-  nova: number; // 0..100
-  overdrive: number; // 0..1 remaining
-  routes: RouteCard[] | null;
-  routeFocus: number; // the gate the ship is lined up with
-  routeName: string; // the current sector's route
-  toast: Toast | null;
-  upgrades: { id: string; name: string; level: number }[];
   difficulty: Difficulty;
-  sectorName: string;
-  bestCombo: number;
-  rank: string;
+  checkpoint: number; // act to continue from (0 = none)
+  map: MapBlip[] | null;
+  failReason: string;
+  result: RunResult | null;
   board: LeaderEntry[];
   boardPlace: number;
-  pad: boolean;
+  damageTick: number;
 }
 
 export class Store<T extends object> {
