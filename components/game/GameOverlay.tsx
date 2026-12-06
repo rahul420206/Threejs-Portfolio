@@ -454,6 +454,10 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
         )}
       </div>
 
+      {!s.touch && !s.mouseAim && (
+        <div className="absolute inset-x-0 bottom-44 text-center text-[10px] tracking-[0.25em] text-white/55">CLICK TO FLY WITH THE MOUSE · ESC RELEASES IT</div>
+      )}
+
       {/* Ship status */}
       <div className="absolute bottom-3 left-3 md:bottom-6 md:left-6 space-y-1.5">
         <Meter label="SHIELD" value={s.shield} color="#22d3ee" />

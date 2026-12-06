@@ -5,7 +5,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Assets, BossModel, buildBoss, buildCrystal, buildMine, buildMissile, createAssets, glowSprite } from './models';
 import { Environment } from './environment';
-import { Bolts, Debris, Flashes, Particles, RGB, Shockwaves } from './fx';
+import { Bolts, Debris, Flashes, Particles, RGB, Ribbon, Shockwaves } from './fx';
+import { Props, loadProps } from './props';
 import { ClampShader, FinalShader, shieldFrag, shieldVert } from './shaders';
 import { makeLabelTexture } from './textures';
 import { MapBlip, Phase, Snapshot, Speaker, Store } from './store';
@@ -51,6 +52,13 @@ const STATION_POS = new THREE.Vector3(0, 0, 0);
 const BUOYS = new THREE.Vector3(1150, 120, -950);
 const BELT_C = LOC_CENTER.belt.clone().add(new THREE.Vector3(0, -60, 0));
 const CINDER_DREAD = LOC_CENTER.cinder.clone().add(new THREE.Vector3(0, 140, -1300));
+// The chase runs down a straight corridor through the belt
+const RAIL_ORIGIN = LOC_CENTER.belt.clone().add(new THREE.Vector3(0, 0, -2500));
+const RAIL_X = 88, RAIL_Y = 50; // how far you can move across the corridor
+// Walls are mostly left and right, with the odd rock above and below
+const wallAngle = () => (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * (Math.random() < 0.8 ? 1.3 : 2.6);
+const RAIL_LEN = 2200;
+const LIGHT_STEP = 70; // spacing of the lane's guide lights // length of corridor that's kept built around you (it recycles as you fly)
 const BELT_R = 620;
 const BELT_T = 180;
 const DREAD_POS = new THREE.Vector3(700, 160, -1750); // where it arrives at the relay in act V
@@ -63,7 +71,7 @@ type Team = 'ally' | 'enemy';
 type AiKind = Exclude<ShipKind, 'player' | 'phantom'>;
 interface Shot { dur: number; cam: (t: number, c: { pos: THREE.Vector3; look: THREE.Vector3; fov: number }) => void; line?: [Speaker, string]; start?: () => void }
 interface Hazard { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; r: number; hp: number; alive: boolean; spin: THREE.Vector3 }
-type AiState = 'engage' | 'run' | 'breakOff' | 'evade' | 'flee' | 'bombRun' | 'escort' | 'vossRun' | 'vossDuel' | 'vossRetreat';
+type AiState = 'vossRail' | 'engage' | 'run' | 'breakOff' | 'evade' | 'flee' | 'bombRun' | 'escort' | 'vossRun' | 'vossDuel' | 'vossRetreat';
 
 interface AiSpec { cruise: number; max: number; turn: number; hp: number; fireGap: number; burst: number; spread: number; dmg: number; range: number; evasive: number; missiles: boolean; score: number; name: string }
 const AI: Record<AiKind, AiSpec> = {
@@ -109,6 +117,7 @@ interface Ship {
   floor: number; // hp can't drop below this (scripted villain phases)
   aggroCd: number; // can't start another attack on the player until this runs out
   tailT: number; // how long it's been sitting on the player's tail
+  ribbons: { trail: Ribbon; local: THREE.Vector3 }[];
   tag?: string;
 }
 
@@ -257,6 +266,28 @@ export class Game {
   private playerTemplate!: ShipTemplate;
   private shipId = 'striker';
   private attackers = 0;
+  private aim = { yaw: 0, pitch: 0, locked: false, dir: new THREE.Vector3(0, 0, 1) };
+  private rail: null | {
+    origin: THREE.Vector3; dir: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3;
+    s: number; x: number; y: number; tx: number; ty: number; vx: number; vy: number; speed: number; slowT: number;
+    lead: number; farT: number; nextObs: number; walls: THREE.InstancedMesh[]; wallData: Float32Array[]; lights: THREE.InstancedMesh; lightS: Float32Array;
+  } = null;
+  private playerTrails: { trail: Ribbon; local: THREE.Vector3 }[] = [];
+  private hazeMat: THREE.MeshStandardMaterial | null = null;
+  private laneLightGeo: THREE.BoxGeometry | null = null;
+  private corridorMat() {
+    if (this.hazeMat) return this.hazeMat;
+    const m = this.assets.rockMat.clone();
+    m.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        float haze = smoothstep(650.0, 1900.0, length(vViewPosition));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.006, 0.008, 0.02), haze);`);
+    };
+    m.customProgramCacheKey = () => 'corridor-haze-v1';
+    this.hazeMat = m;
+    return m;
+  }
+  private props: Props | null = null;
   private padlock = false; // target camera (hold C)
   private ship = { agility: 1, hullMul: 1, damage: 1, heatMul: 1, speedMul: 1, boostMul: 1 };
   private hitDir = new THREE.Vector3();
@@ -286,8 +317,11 @@ export class Game {
     mark('assets');
     const lib = await loadShips(assets, frame);
     mark('ships');
+    let props: Props | null = null;
+    try { props = await loadProps(low, frame); } catch (e) { console.warn('NASA models unavailable, using the built-in station', e); }
+    mark('props');
     await frame();
-    const game = new Game(canvas, opts, assets, lib, low);
+    const game = new Game(canvas, opts, assets, lib, low, props);
     mark('constructed');
     await frame();
     game.env = new Environment(game.renderer, game.scene, game.assets, game.low);
@@ -299,8 +333,9 @@ export class Game {
     return game;
   }
 
-  private constructor(private canvas: HTMLCanvasElement, private opts: GameOptions, assets: Assets, lib: ShipLibrary, low: boolean) {
+  private constructor(private canvas: HTMLCanvasElement, private opts: GameOptions, assets: Assets, lib: ShipLibrary, low: boolean, props: Props | null) {
     this.assets = assets;
+    this.props = props;
     this.lib = lib;
     this.low = low;
     this.touch = matchMedia('(pointer: coarse)').matches;
@@ -316,7 +351,7 @@ export class Game {
       hull: 100, shield: 100, heat: 0, overheated: false, boost: 100, speed: 0, throttle: 0.55, missiles: 6, maxMissiles: 6, flares: 3, maxFlares: 3,
       lock: 'none', incoming: false, jammed: false, repairing: false, warning: null, target: null, score: 0, kills: 0, skills: [], totalSkills: 0,
       difficulty: this.difficulty, checkpoint, map: null, failReason: '', result: null, board: loadBoard(), boardPlace: -1, damageTick: 0,
-      cutscene: null, location: LOCATION_INFO.relay.name, route: null, hangarPrompt: false, shipId: 'striker', padlock: false,
+      cutscene: null, location: LOCATION_INFO.relay.name, route: null, hangarPrompt: false, shipId: 'striker', padlock: false, mouseAim: false,
     });
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' });
@@ -346,6 +381,7 @@ export class Game {
     this.bank.add(this.playerInst.group);
     this.playerRoot.add(this.bank);
     this.scene.add(this.playerRoot);
+    this.buildPlayerTrails();
     this.shieldMat = new THREE.ShaderMaterial({
       uniforms: { uHit: { value: 0 }, uHitDir: { value: new THREE.Vector3(0, 0, -1) }, uColor: { value: new THREE.Vector3(0.5, 2.6, 5) }, uTime: { value: 0 } },
       vertexShader: shieldVert, fragmentShader: shieldFrag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -357,10 +393,22 @@ export class Game {
     this.disposables.push(this.shieldMesh.geometry, this.shieldMat);
 
     // ---- World ----
-    this.station = buildStation(assets);
+    this.station = buildStation(assets, props?.iss);
     this.station.group.position.copy(STATION_POS);
     this.scene.add(this.station.group);
     this.disposables.push(this.station);
+
+    // Real spacecraft around the zones (NASA models): Hubble and a Shuttle near the relay, an old
+    // Voyager probe drifting at the mouth of the belt corridor
+    if (props) {
+      props.hubble.position.set(430, 110, -300);
+      props.hubble.rotation.set(0.4, 1.1, 0.2);
+      this.scene.add(props.hubble);
+      if (props.shuttle) { props.shuttle.position.set(-230, 30, 190); props.shuttle.rotation.set(-0.2, -0.9, 0.3); this.scene.add(props.shuttle); }
+      props.voyager.position.copy(RAIL_ORIGIN).add(new THREE.Vector3(170, 70, 700));
+      props.voyager.rotation.set(0.3, 2.2, 0);
+      this.scene.add(props.voyager);
+    }
 
     // Sensor buoys
     this.buoys = new THREE.Group();
@@ -577,8 +625,10 @@ export class Game {
   }
 
   togglePause() {
+    // Esc both releases the mouse (which pauses) and may reach the page as a key press: don't let it un-pause
+    if (this.phase === 'paused' && performance.now() - this.lockChangedAt < 300) return;
     if (this.phase === 'playing') { this.phase = 'paused'; this.store.set({ phase: 'paused' }); }
-    else if (this.phase === 'paused' || this.phase === 'map') { this.phase = 'playing'; this.last = performance.now(); this.store.set({ phase: 'playing', map: null }); }
+    else if (this.phase === 'paused' || this.phase === 'map') { this.phase = 'playing'; this.last = performance.now(); this.store.set({ phase: 'playing', map: null }); this.requestAim(); }
   }
 
   toggleMap() {
@@ -597,6 +647,11 @@ export class Game {
 
   dispose() {
     this.disposed = true;
+    this.releaseAim();
+    this.endRail();
+    this.playerTrails.forEach(t => t.trail.dispose());
+    this.hazeMat?.dispose();
+    this.laneLightGeo?.dispose();
     cancelAnimationFrame(this.raf);
     this.unbindInput();
     this.music.stop();
@@ -625,8 +680,48 @@ export class Game {
   // ===========================================================================
   // Input
   // ===========================================================================
+  // Mouse aim (War Thunder / arcade-sim style): with the pointer captured, moving the mouse moves
+  // where you're looking, and the ship flies there by itself. Far easier than a virtual stick.
+  private requestAim() {
+    if (this.touch || this.aim.locked) return;
+    try {
+      const r = (this.canvas.requestPointerLock as any)?.call(this.canvas, { unadjustedMovement: true });
+      if (r && typeof r.catch === 'function') r.catch(() => { /* refused (e.g. just after Esc): a click on the game captures it */ });
+    } catch { /* not allowed here */ }
+  }
+
+  private releaseAim() { if (document.pointerLockElement) document.exitPointerLock(); }
+
+  private syncAim() {
+    const f = this.v1.set(0, 0, 1).applyQuaternion(this.player.quat);
+    this.aim.yaw = Math.atan2(f.x, f.z);
+    this.aim.pitch = clamp(Math.asin(clamp(f.y, -1, 1)), -1.3, 1.3);
+    this.aim.dir.set(Math.sin(this.aim.yaw) * Math.cos(this.aim.pitch), Math.sin(this.aim.pitch), Math.cos(this.aim.yaw) * Math.cos(this.aim.pitch));
+  }
+
+  private lockChangedAt = 0;
+  private onLockChange = () => {
+    const locked = document.pointerLockElement === this.canvas;
+    if (locked && !this.aim.locked) this.syncAim();
+    this.lockChangedAt = performance.now();
+    this.aim.locked = locked;
+    if (!locked && this.phase === 'playing') this.togglePause();
+    this.store.set({ mouseAim: locked });
+  };
+
   private onPointerMove = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') return;
+    if (this.aim.locked) {
+      if (this.phase !== 'playing') return;
+      if (this.rail) {
+        this.rail.tx = clamp(this.rail.tx - e.movementX * 0.28, -RAIL_X, RAIL_X);
+        this.rail.ty = clamp(this.rail.ty - e.movementY * 0.28, -RAIL_Y, RAIL_Y);
+      } else {
+        this.aim.yaw -= e.movementX * 0.0021;
+        this.aim.pitch = clamp(this.aim.pitch - e.movementY * 0.0021, -1.3, 1.3);
+      }
+      return;
+    }
     const r = this.canvas.getBoundingClientRect();
     const half = Math.min(r.width, r.height) / 2;
     this.input.stickX = clamp((e.clientX - (r.left + r.width / 2)) / half, -1.4, 1.4);
@@ -636,6 +731,7 @@ export class Game {
   private onPointerDown = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse' || this.phase !== 'playing') return;
     if ((e.target as HTMLElement)?.closest?.('[data-game-ui]')) return;
+    if (!this.aim.locked) this.requestAim();
     if (e.button === 0) this.input.firing = true;
     if (e.button === 2) this.launchPlayerMissile();
     if (e.button === 1) this.pickTarget(true);
@@ -688,8 +784,10 @@ export class Game {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
     document.addEventListener('visibilitychange', this.onVisibility);
+    document.addEventListener('pointerlockchange', this.onLockChange);
   }
   private unbindInput() {
+    document.removeEventListener('pointerlockchange', this.onLockChange);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerdown', this.onPointerDown);
@@ -834,6 +932,8 @@ export class Game {
       p.deathT += dt;
       return;
     }
+    if (this.rail) this.updateRail(dt, playing);
+    else {
     let sx = 0, sy = 0, roll = 0;
     if (playing) {
       // Virtual stick: the further the cursor is from the centre, the harder the turn
@@ -865,8 +965,11 @@ export class Game {
       if (p.rollT >= 1) p.rollT = -1;
     }
     p.rollCd = Math.max(0, p.rollCd - dt);
-    this.q1.setFromEuler(new THREE.Euler(-p.pitchRate * dt, p.yawRate * dt, (p.rollRate + level) * dt, 'YXZ'));
-    p.quat.multiply(this.q1).normalize();
+    if (this.aim.locked && playing) this.steerToAim(dt);
+    else {
+      this.q1.setFromEuler(new THREE.Euler(-p.pitchRate * dt, p.yawRate * dt, (p.rollRate + level) * dt, 'YXZ'));
+      p.quat.multiply(this.q1).normalize();
+    }
 
     // Speed
     p.boosting = playing && this.input.boost && p.energy > 0.02 && !p.overheated;
@@ -884,12 +987,14 @@ export class Game {
     this.bank.rotation.z = THREE.MathUtils.lerp(this.bank.rotation.z % (Math.PI * 2), p.yawRate * -0.45, 1 - Math.exp(-dt * 5)) + (p.rollT >= 0 ? p.rollT * Math.PI * 2 * p.rollDir : 0);
     this.bank.rotation.x = -p.pitchRate * 0.08;
     void rollSpin;
+    }
 
     // Engines
     const power = (p.boosting ? 2.4 : 0.6 + p.throttle * 0.9) * (this.arrival > 0 ? 2 : 1);
     this.playerInst.flameMat.uniforms.uTime.value = this.time;
     this.playerInst.flameMat.uniforms.uPower.value = power * (p.hull < 25 ? 0.6 + 0.4 * Math.random() : 1);
     this.playerInst.flames.forEach(fl => { fl.scale.z = 2 + power * 1.6; });
+    for (const t of this.playerTrails) t.trail.update(this.v4.copy(t.local).applyQuaternion(p.quat).add(p.pos), this.camera.position, 0.35 + power * 0.35);
     this.music.setEngine(clamp((p.speed - 30) / 170, 0, 1));
 
     // Shields
@@ -930,13 +1035,14 @@ export class Game {
 
     // Zone boundary: you can't fly off to the planet; past the edge the autopilot swings you back
     // round in a smooth arc (no stopping dead)
-    const out = p.pos.distanceTo(this.zoneCenter) > ARENA;
+    const out = !this.rail && p.pos.distanceTo(this.zoneCenter) > ARENA;
     this.outOfBoundsT = out ? this.outOfBoundsT + dt : 0;
     if (out && this.outOfBoundsT > 2.5 && playing) {
       const back = this.v3.copy(this.zoneCenter).sub(p.pos).normalize();
       this.m1.lookAt(back, this.ZERO, this.UP);
       this.q1.setFromRotationMatrix(this.m1);
       p.quat.rotateTowards(this.q1, dt * 1.4);
+      if (this.aim.locked) this.syncAim();
     }
 
     // Hangar at the relay: swap ships when it's quiet
@@ -948,6 +1054,154 @@ export class Game {
     if (p.hull > p.maxHull * 0.7) p.hurtSaid = false;
   }
 
+  // The ship turns towards where you're looking, banking into the turn
+  private steerToAim(dt: number) {
+    const p = this.player, a = this.aim;
+    a.dir.set(Math.sin(a.yaw) * Math.cos(a.pitch), Math.sin(a.pitch), Math.cos(a.yaw) * Math.cos(a.pitch));
+    const fwd = this.v1.set(0, 0, 1).applyQuaternion(p.quat);
+    const right = this.v2.set(1, 0, 0).applyQuaternion(p.quat);
+    const errYaw = -right.dot(a.dir); // three's +X is to the left when looking down +Z
+    const up = this.v3.copy(this.UP).addScaledVector(this.v4.set(1, 0, 0).applyQuaternion(p.quat), -errYaw * 1.5).normalize();
+    this.m1.lookAt(a.dir, this.ZERO, up);
+    this.q1.setFromRotationMatrix(this.m1);
+    const turnMul = p.boosting ? 0.7 : 1.15 - p.throttle * 0.3;
+    p.quat.rotateTowards(this.q1, 2.5 * turnMul * this.ship.agility * dt);
+    p.yawRate = clamp(-errYaw * 3, -1.8, 1.8);
+    p.pitchRate = clamp((a.dir.y - fwd.y) * 3, -2, 2);
+  }
+
+  // ===========================================================================
+  // Corridor chase: a straight run down a canyon of rocks (the trench-run idea from Star Wars,
+  // Star Fox and Rogue Squadron). You move across the corridor; forward speed is automatic.
+  // ===========================================================================
+  private startRail(origin: THREE.Vector3, dir: THREE.Vector3) {
+    this.endRail();
+    const right = new THREE.Vector3().crossVectors(dir, this.UP).normalize();
+    const up = new THREE.Vector3().crossVectors(right, dir).normalize();
+    const walls: THREE.InstancedMesh[] = [];
+    const wallData: Float32Array[] = [];
+    const per = this.low ? 50 : 80;
+    const total = per * this.assets.rockGeos.length;
+    this.assets.rockGeos.forEach((geo, m) => {
+      const mesh = new THREE.InstancedMesh(geo, this.corridorMat(), per);
+      mesh.frustumCulled = false;
+      const data = new Float32Array(per * 4); // s, angle, radius, scale
+      for (let i = 0; i < per; i++) {
+        const k = i * this.assets.rockGeos.length + m;
+        data.set([(k / total) * RAIL_LEN - 200, wallAngle(), 165 + Math.random() * 120, 12 + Math.pow(Math.random(), 1.5) * 30], i * 4);
+      }
+      walls.push(mesh);
+      wallData.push(data);
+      this.scene.add(mesh);
+    });
+    // Guide lights down the edges of the lane: they read as a road and stream past to show your speed
+    const ROWS = Math.ceil(RAIL_LEN / LIGHT_STEP);
+    const lights = new THREE.InstancedMesh(this.laneLightGeo ??= new THREE.BoxGeometry(1.1, 1.1, 9), this.assets.cyanGlow, ROWS * 4);
+    lights.frustumCulled = false;
+    const lightS = new Float32Array(ROWS);
+    for (let i = 0; i < ROWS; i++) lightS[i] = i * LIGHT_STEP - 200;
+    this.scene.add(lights);
+    this.rail = { origin: origin.clone(), dir: dir.clone().normalize(), right, up, s: 0, x: 0, y: 0, tx: 0, ty: 0, vx: 0, vy: 0, speed: 150, slowT: 0, lead: 170, farT: 0, nextObs: 450, walls, wallData, lights, lightS };
+    this.layoutWalls(true);
+  }
+
+  private endRail() {
+    if (!this.rail) return;
+    this.rail.walls.forEach(m => { this.scene.remove(m); m.dispose(); });
+    this.scene.remove(this.rail.lights);
+    this.rail.lights.dispose();
+    this.rail = null;
+  }
+
+  private layoutWalls(all: boolean) {
+    const R = this.rail!;
+    const o = new THREE.Object3D();
+    R.walls.forEach((mesh, m) => {
+      const d = R.wallData[m];
+      let changed = all;
+      for (let i = 0; i < mesh.count; i++) {
+        const k = i * 4;
+        if (d[k] < R.s - 200) { d[k] += RAIL_LEN; d[k + 1] = wallAngle(); d[k + 2] = 165 + Math.random() * 120; changed = true; }
+        else if (!all) continue;
+        const ang = d[k + 1], r = d[k + 2];
+        o.position.copy(R.origin).addScaledVector(R.dir, d[k]).addScaledVector(R.right, Math.cos(ang) * r).addScaledVector(R.up, Math.sin(ang) * r * 0.7);
+        o.rotation.set(ang * 3.1, ang * 1.7, ang);
+        o.scale.setScalar(d[k + 3]);
+        o.updateMatrix();
+        mesh.setMatrixAt(i, o.matrix);
+      }
+      if (changed) mesh.instanceMatrix.needsUpdate = true;
+    });
+    let moved = all;
+    for (let i = 0; i < R.lightS.length; i++) {
+      if (R.lightS[i] < R.s - 200) { R.lightS[i] += R.lightS.length * LIGHT_STEP; moved = true; }
+      else if (!all) continue;
+      for (let c = 0; c < 4; c++) {
+        o.position.copy(R.origin).addScaledVector(R.dir, R.lightS[i]).addScaledVector(R.right, (c & 1 ? 1 : -1) * (RAIL_X + 26)).addScaledVector(R.up, (c & 2 ? 1 : -1) * (RAIL_Y + 18));
+        o.quaternion.setFromUnitVectors(this.v1.set(0, 0, 1), R.dir);
+        o.scale.setScalar(1);
+        o.updateMatrix();
+        R.lights.setMatrixAt(i * 4 + c, o.matrix);
+      }
+    }
+    if (moved) R.lights.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateRail(dt: number, playing: boolean) {
+    const R = this.rail!;
+    const p = this.player;
+    const keys = this.input.keys;
+    if (playing && !this.aim.locked) {
+      let sx = this.input.stickX, sy = this.input.stickY;
+      if (keys.has('arrowleft') || keys.has('a')) sx = -1; if (keys.has('arrowright') || keys.has('d')) sx = 1;
+      if (keys.has('arrowup') || keys.has('w')) sy = 1; if (keys.has('arrowdown') || keys.has('s')) sy = -1;
+      const dz = (v: number) => (Math.abs(v) < 0.08 ? 0 : v);
+      R.tx = clamp(R.tx - dz(sx) * 170 * dt, -RAIL_X, RAIL_X);
+      R.ty = clamp(R.ty + dz(sy) * 120 * dt, -RAIL_Y, RAIL_Y);
+    }
+    const k = 1 - Math.exp(-dt * 5);
+    const nx = R.x + (R.tx - R.x) * k, ny = R.y + (R.ty - R.y) * k;
+    R.vx = (nx - R.x) / Math.max(dt, 1e-3); R.vy = (ny - R.y) / Math.max(dt, 1e-3);
+    R.x = nx; R.y = ny;
+    p.boosting = playing && this.input.boost && p.energy > 0.02;
+    p.energy = clamp(p.energy + (p.boosting ? -0.28 : 0.16) * dt, 0, 1);
+    R.slowT = Math.max(0, R.slowT - dt);
+    const target = R.slowT > 0 ? 95 : p.boosting ? 235 : 150;
+    R.speed += (target - R.speed) * (1 - Math.exp(-dt * 2.2));
+    R.s += R.speed * dt;
+    p.speed = R.speed;
+    p.pos.copy(R.origin).addScaledVector(R.dir, R.s).addScaledVector(R.right, R.x).addScaledVector(R.up, R.y);
+    p.vel.copy(R.dir).multiplyScalar(R.speed).addScaledVector(R.right, R.vx).addScaledVector(R.up, R.vy);
+    const look = this.v1.copy(R.dir).addScaledVector(R.right, R.vx * 0.003).addScaledVector(R.up, R.vy * 0.003).normalize();
+    this.m1.lookAt(look, this.ZERO, this.v2.copy(R.up).addScaledVector(R.right, R.vx * 0.006).normalize());
+    p.quat.setFromRotationMatrix(this.m1);
+    p.yawRate = 0; p.pitchRate = 0;
+    this.playerRoot.position.copy(p.pos);
+    this.playerRoot.quaternion.copy(p.quat);
+    this.bank.rotation.set(0, 0, p.rollT >= 0 ? p.rollT * Math.PI * 2 * p.rollDir : 0);
+    if (p.rollT >= 0) { p.rollT += dt / 0.55; if (p.rollT >= 1) p.rollT = -1; }
+    p.rollCd = Math.max(0, p.rollCd - dt);
+    // The corridor builds itself ahead of you; rocks to weave around and shoot
+    this.layoutWalls(false);
+    while (R.nextObs < R.s + 1300) {
+      const n = Math.random() < 0.25 ? 3 : 1;
+      for (let i = 0; i < n; i++) {
+        const r = rnd(7, 15);
+        const mesh = new THREE.Mesh(this.assets.rockGeos[Math.floor(Math.random() * this.assets.rockGeos.length)], this.corridorMat());
+        mesh.scale.setScalar(r);
+        mesh.position.copy(R.origin).addScaledVector(R.dir, R.nextObs + i * 30).addScaledVector(R.right, rnd(-RAIL_X, RAIL_X)).addScaledVector(R.up, rnd(-RAIL_Y, RAIL_Y));
+        this.scene.add(mesh);
+        this.hazards.push({ mesh, pos: mesh.position, vel: new THREE.Vector3(), r, hp: 3, alive: true, spin: new THREE.Vector3(rnd(-0.5, 0.5), rnd(-0.5, 0.5), 0) });
+      }
+      R.nextObs += rnd(170, 280);
+    }
+    // Voss pulls away while you're slowed and you close the gap with the boost
+    if (playing && this.act === 4) {
+      R.lead = clamp(R.lead + ((R.slowT > 0 ? 70 : 0) - (p.boosting ? 80 : 0) + 11) * dt, 75, 650);
+      R.farT = R.lead > 560 ? R.farT + dt : Math.max(0, R.farT - dt);
+    }
+  }
+
   private firePlayerLaser() {
     const p = this.player;
     p.fireCd = 0.085;
@@ -957,6 +1211,11 @@ export class Game {
     const m = t.muzzles[p.muzzle++ % 2];
     const origin = this.v1.copy(m).applyQuaternion(p.quat).add(p.pos);
     const dir = this.v2.set(0, 0, 1).applyQuaternion(p.quat);
+    // With mouse aim the guns converge on the point you're looking at
+    if (this.aim.locked && !this.rail) {
+      const want = this.v4.copy(this.camera.position).addScaledVector(this.aim.dir, 480).sub(origin).normalize();
+      if (dir.angleTo(want) < 0.2) dir.copy(want);
+    }
     // Gentle aim assist towards the lead pip
     const tg = this.target;
     if (tg && this.isHostile(tg) && tg.alive) {
@@ -1136,7 +1395,7 @@ export class Game {
     };
     // Station
     const ds = p.pos.distanceTo(STATION_POS);
-    if (ds < 70 || (Math.abs(p.pos.y - 20) < 14 && Math.abs(Math.hypot(p.pos.x, p.pos.z) - 100) < 12)) {
+    if (ds < (this.props ? 55 : 70) || (!this.props && Math.abs(p.pos.y - 20) < 14 && Math.abs(Math.hypot(p.pos.x, p.pos.z) - 100) < 12)) {
       hit(this.v1.copy(p.pos).sub(STATION_POS).normalize(), 25);
     }
     // Rocks
@@ -1190,14 +1449,19 @@ export class Game {
       speed: spec.cruise, hp, maxHp: hp, radius: this.lib[kind].radius, alive: true, dying: -1, spin: 0, state, stateT: 0, target: null,
       goal: new THREE.Vector3(), jink: new THREE.Vector3(), jinkT: 0, fireCd: rnd(0.5, 2), burstLeft: 0, missileCd: rnd(4, 8),
       flares: kind === 'ace' || kind === 'voss' ? 4 : 0, hitFlash: 0, smokeT: 0, hardpoints: this.lib[kind].hardpoints, baseColor: inst.mat.color.clone(), floor: 0,
-      aggroCd: rnd(2, 6), tailT: 0,
+      aggroCd: rnd(2, 6), tailT: 0, ribbons: [],
     };
+    const t = this.lib[kind];
+    const col: RGB = team === 'ally' ? [0.3, 1.2, 0.55] : kind === 'voss' ? [1.7, 0.28, 1.0] : [1.7, 0.55, 0.2];
+    const engines = kind === 'voss' || kind === 'bomber' ? t.engines : [t.engines.reduce((acc, e) => acc.add(e), new THREE.Vector3()).divideScalar(t.engines.length)];
+    s.ribbons = engines.map(e => { const trail = new Ribbon(22, t.length * 0.022, col, 2.6); trail.reset(pos); this.scene.add(trail.mesh); return { trail, local: e.clone() }; });
     this.ships.push(s);
     return s;
   }
 
   private removeShip(s: Ship) {
     this.scene.remove(s.obj);
+    s.ribbons.forEach(r => { this.scene.remove(r.trail.mesh); r.trail.dispose(); });
     s.inst.mat.dispose();
     s.inst.flameMat.dispose();
     s.inst.glows.forEach(g => g.material.dispose());
@@ -1236,6 +1500,8 @@ export class Game {
       s.pos.addScaledVector(s.vel, dt);
       return;
     }
+    // Corridor chase: Voss (and his aces) weave down the corridor ahead of you; Juno flies on your wing
+    if (this.rail && (s.state === 'vossRail' || s.kind === 'wingman')) { this.updateRailShip(s, dt); return; }
 
     // ---- Decide ----
     const p = this.player;
@@ -1410,10 +1676,43 @@ export class Game {
     }
 
     this.shipDamageFx(s.pos, s.quat, s.hardpoints, 1 - s.hp / s.maxHp, dt, s, s.inst.mat, s.baseColor, s.hitFlash);
+    for (const r of s.ribbons) r.trail.update(this.v4.copy(r.local).applyQuaternion(s.quat).add(s.pos), this.camera.position, 0.3 + (s.speed / spec.max) * 0.5);
     if (s.pos.distanceTo(this.zoneCenter) > ARENA * 1.3 && s.team === 'enemy' && s.kind !== 'voss' && s.state !== 'bombRun') { s.goal.copy(this.zoneCenter); this.setState(s, 'run'); s.jinkT = 3; }
   }
 
   private setState(s: Ship, st: AiState) { s.state = st; s.stateT = 0; }
+
+  private updateRailShip(s: Ship, dt: number) {
+    const R = this.rail!;
+    const p = this.player;
+    const t = this.time + s.jink.x * 13;
+    const target = this.v3;
+    if (s.kind === 'wingman') {
+      target.copy(p.pos).addScaledVector(R.right, -55).addScaledVector(R.up, 12).addScaledVector(R.dir, -25);
+    } else {
+      const lead = s.kind === 'voss' ? R.lead : Math.max(60, R.lead * 0.6 + 45 * Math.sin(t * 0.4));
+      target.copy(R.origin).addScaledVector(R.dir, R.s + lead)
+        .addScaledVector(R.right, 62 * Math.sin(t * 0.55) + 18 * Math.sin(t * 1.6))
+        .addScaledVector(R.up, 32 * Math.sin(t * 0.43));
+    }
+    const prev = this.v4.copy(s.pos);
+    s.pos.lerp(target, 1 - Math.exp(-dt * 3));
+    s.vel.copy(s.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
+    s.speed = s.vel.length();
+    const lateral = s.vel.dot(R.right);
+    this.m1.lookAt(this.v2.copy(s.vel).normalize(), this.ZERO, this.v4.copy(R.up).addScaledVector(R.right, lateral * 0.006).normalize());
+    s.quat.setFromRotationMatrix(this.m1);
+    s.inst.flameMat.uniforms.uPower.value = 1.6;
+    if (s.team === 'enemy' && this.phase === 'playing') {
+      // A tail gunner keeps you honest; Voss lays mines in your path
+      s.fireCd -= dt;
+      if (s.fireCd <= 0 && s.pos.distanceTo(p.pos) < 900) { s.fireCd = rnd(1.1, 2.0) / this.diff.fire; for (let i = 0; i < 2; i++) this.turretShot(s.pos, this.playerTarget(), s.spec.dmg, 0.05, 0); gsfx.enemyShot(); }
+      s.missileCd -= dt;
+      if (s.kind === 'voss' && s.missileCd <= 0) { s.missileCd = 6; this.dropMine(s); }
+    }
+    this.shipDamageFx(s.pos, s.quat, s.hardpoints, s.kind === 'wingman' ? 0 : 1 - s.hp / s.maxHp, dt, s, s.inst.mat, s.baseColor, s.hitFlash);
+    for (const r of s.ribbons) r.trail.update(this.v4.copy(r.local).applyQuaternion(s.quat).add(s.pos), this.camera.position, 0.8);
+  }
 
   private playerTarget(): Target {
     return { kind: 'station', pos: this.player.pos, radius: 4, alive: this.player.alive, vel: this.player.vel } as unknown as Target;
@@ -1602,7 +1901,7 @@ export class Game {
       m.obj.rotation.y += dt;
       const light = m.obj.getObjectByName('glow') as THREE.Sprite | undefined;
       if (light) light.material.opacity = 0.5 + 0.5 * Math.sin(this.time * 9);
-      if (m.armed <= 0 && this.player.alive && m.pos.distanceTo(this.player.pos) < 40) {
+      if (m.armed <= 0 && this.player.alive && m.pos.distanceTo(this.player.pos) < 26) {
         m.alive = false;
         this.explode(m.pos, 2.2, 'fire');
         this.damagePlayer(26, m.pos);
@@ -1938,11 +2237,11 @@ export class Game {
         break;
       }
       case 4: {
-        const from = BELT_C.clone().add(new THREE.Vector3(BELT_R, 0, -60));
-        this.voss = this.spawnShip('voss', 'enemy', from, new THREE.Vector3(0, 0, 1), 'vossRun');
+        this.resetPlayer(RAIL_ORIGIN.clone(), new THREE.Vector3(0, 0, 1));
+        this.startRail(RAIL_ORIGIN, new THREE.Vector3(0, 0, 1));
+        this.voss = this.spawnShip('voss', 'enemy', RAIL_ORIGIN.clone().add(new THREE.Vector3(0, 0, 320)), new THREE.Vector3(0, 0, 1), 'vossRail');
         this.voss.floor = this.voss.maxHp * 0.6;
-        this.resetPlayer(from.clone().add(new THREE.Vector3(0, 25, -280)), new THREE.Vector3(0, 0, 1));
-        if (this.wingman) { this.wingman.pos.copy(this.player.pos).add(this.v1.set(40, 8, -30)); this.wingman.quat.copy(this.player.quat); }
+        if (this.wingman) { this.wingman.pos.copy(this.player.pos).add(this.v1.set(-55, 12, -25)); this.wingman.quat.copy(this.player.quat); }
         this.flags.phase = 1;
         const v = this.voss;
         intro.push({ dur: 3.8, line: LINES.act4Taunt[0], cam: (t, c) => {
@@ -2018,6 +2317,7 @@ export class Game {
     this.last = performance.now();
     this.store.set({ phase: 'playing', cutscene: null });
     c.onEnd();
+    this.syncAim();
   }
 
   skipCutscene() {
@@ -2063,6 +2363,7 @@ export class Game {
         cam: (t, c) => { c.pos.set(0, 3.5, -16).applyQuaternion(p.quat).add(p.pos); c.look.set(0, 0, 200).applyQuaternion(p.quat).add(p.pos); c.fov = 68 + (1 - t) * 34; },
       },
     ], () => { this.jumpSpool = 0; this.store.set({ route: null }); then(); });
+    this.endRail();
   }
 
   // ===========================================================================
@@ -2070,14 +2371,26 @@ export class Game {
   // ===========================================================================
   openHangar() {
     if (this.phase !== 'playing' && this.phase !== 'title') return;
+    this.releaseAim();
     if (this.phase === 'playing') { this.phase = 'hangar'; this.store.set({ phase: 'hangar' }); }
   }
 
   closeHangar() {
     if (this.phase !== 'hangar') return;
+    this.requestAim();
     this.phase = 'playing';
     this.last = performance.now();
     this.store.set({ phase: 'playing' });
+  }
+
+  private buildPlayerTrails() {
+    this.playerTrails.forEach(t => { this.scene.remove(t.trail.mesh); t.trail.dispose(); });
+    this.playerTrails = this.playerTemplate.engines.map(e => {
+      const trail = new Ribbon(12, this.playerTemplate.length * 0.025, [0.22, 0.6, 1.5], 1.4);
+      this.scene.add(trail.mesh);
+      trail.reset(this.player.pos);
+      return { trail, local: e.clone() };
+    });
   }
 
   selectShip(id: string) {
@@ -2091,6 +2404,7 @@ export class Game {
     this.playerInst = spawnShip(this.lib, choice.kind, this.assets);
     this.bank.add(this.playerInst.group);
     this.playerTemplate = this.lib[choice.kind];
+    this.buildPlayerTrails();
     p.baseColor.copy(this.playerInst.mat.color);
     this.ship = { ...choice.mods };
     p.maxHull = 100 * choice.mods.hullMul;
@@ -2106,7 +2420,7 @@ export class Game {
   // ===========================================================================
   private updateHazards(dt: number, playing: boolean) {
     const p = this.player;
-    if (playing && this.act === 4 && this.flags.phase === 1 && this.location === 'belt') {
+    if (playing && this.act === 4 && this.flags.phase === 1 && this.location === 'belt' && !this.rail) {
       this.hazardT -= dt;
       if (this.hazardT <= 0 && this.hazards.length < 6) {
         this.hazardT = rnd(3.5, 5.5);
@@ -2130,10 +2444,12 @@ export class Game {
       h.mesh.rotation.x += h.spin.x * dt;
       h.mesh.rotation.y += h.spin.y * dt;
       if (playing && p.alive && p.invuln <= 0 && h.pos.distanceTo(p.pos) < h.r + 4) {
-        this.damagePlayer(14, h.pos);
+        this.damagePlayer(12, h.pos);
         this.damageHazard(h, 99);
+        if (this.rail) this.rail.slowT = 1.3;
       }
-      if (h.pos.distanceTo(p.pos) > 1400) h.alive = false;
+      const ahead = this.v1.copy(h.pos).sub(p.pos).dot(this.v2.set(0, 0, 1).applyQuaternion(p.quat));
+      if (ahead < -150 || h.pos.distanceTo(p.pos) > 2600) h.alive = false;
     }
     this.hazards = this.hazards.filter(h => { if (h.alive) return true; this.scene.remove(h.mesh); return false; });
   }
@@ -2223,20 +2539,24 @@ export class Game {
         const d = v.pos.distanceTo(this.player.pos);
         if (this.flags.phase === 1) {
           if (!this.flags.taunt && this.actT > 12) { this.flags.taunt = 1; this.say(LINES.act4Taunt); }
-          this.loseT = d > 1700 ? this.loseT + dt : Math.max(0, this.loseT - dt * 2);
-          if (d > 1100 && !this.flags.loseSaid) { this.flags.loseSaid = 1; this.say(LINES.act4Lose); }
-          if (this.loseT > 9) this.fail('Voss escaped into the asteroid belt.');
+          void d;
+          const R = this.rail;
+          if (R && R.lead > 420 && !this.flags.loseSaid) { this.flags.loseSaid = 1; this.say(LINES.act4Lose); }
+          if (R && R.farT > 6) this.fail('Voss escaped down the corridor.');
           if (v.hp <= v.maxHp * 0.6 + 0.01) {
             this.flags.phase = 2;
             v.floor = v.maxHp * 0.25;
-            this.setState(v, 'vossDuel');
             this.say(LINES.act4Turn);
-            this.spawnShip('ace', 'enemy', this.v1.copy(v.pos).add(this.v2.set(rnd(-200, 200), rnd(-60, 60), rnd(-200, 200))).clone(), undefined, 'run');
+            for (let i = 0; i < 2; i++) {
+              const ace = this.spawnShip('ace', 'enemy', this.v1.copy(this.player.pos).add(this.v2.set(i ? 120 : -120, 30, -200)).clone(), new THREE.Vector3(0, 0, 1), 'vossRail');
+              ace.jink.x = i * 1.7 + 0.5;
+            }
           }
         } else if (this.flags.phase === 2 && v.hp <= v.maxHp * 0.25 + 0.01) {
           this.flags.phase = 3;
           this.setState(v, 'vossRetreat');
           if (this.target === v) this.target = null;
+          for (const e of this.ships) if (e.kind === 'ace' && e.alive) this.setState(e, 'vossRetreat');
           this.completeAct([LINES.act4End[0]], 3);
         }
         break;
@@ -2301,6 +2621,7 @@ export class Game {
 
   private fail(reason: string) {
     if (this.phase !== 'playing') return;
+    this.releaseAim();
     this.phase = 'failed';
     this.music.intensity = 0;
     this.input.firing = false;
@@ -2308,6 +2629,7 @@ export class Game {
   }
 
   private win() {
+    this.releaseAim();
     this.phase = 'victory';
     this.music.intensity = 0;
     this.input.firing = false;
@@ -2326,6 +2648,7 @@ export class Game {
   }
 
   private clearHostiles() {
+    if (this.act !== 4) this.endRail();
     this.hazards.forEach(h => this.scene.remove(h.mesh)); this.hazards = [];
     for (const s of this.ships) if (s.kind !== 'wingman') { s.alive = false; }
     this.ships = this.ships.filter(s => s.alive || (this.removeShip(s), false));
@@ -2417,8 +2740,17 @@ export class Game {
       const back = this.v1.set(0, 4.4, -17 - (p.boosting ? 4 : 0)).applyQuaternion(p.quat).add(p.pos);
       const look = this.v2.set(0, 2.2, 40).applyQuaternion(p.quat).add(p.pos);
       const t = this.target;
-      const padlock = (this.padlock || this.input.keys.has('c')) && t && t.alive;
-      if (padlock) {
+      const padlock = (this.padlock || this.input.keys.has('c')) && t && t.alive && !this.rail;
+      const R = this.rail;
+      if (R) {
+        // Corridor: a steady camera behind you that drifts with your position, like a rail shooter
+        back.copy(R.origin).addScaledVector(R.dir, R.s - 22 - (p.boosting ? 5 : 0)).addScaledVector(R.right, R.x * 0.8).addScaledVector(R.up, R.y * 0.8 + 6);
+        look.copy(p.pos).addScaledVector(R.dir, 90).addScaledVector(R.up, 2);
+      } else if (this.aim.locked && !padlock) {
+        // Mouse aim: the camera looks where you're aiming; the ship swings round to follow
+        back.copy(p.pos).addScaledVector(this.aim.dir, -18 - (p.boosting ? 4 : 0)).add(this.v3.set(0, 4.6, 0));
+        look.copy(p.pos).addScaledVector(this.aim.dir, 90);
+      } else if (padlock) {
         // Target view: sit behind your ship on the line to the target, so both stay in frame
         const to = this.v3.copy(t!.pos).sub(p.pos).normalize();
         back.copy(p.pos).addScaledVector(to, -20).addScaledVector(this.v4.set(0, 1, 0).applyQuaternion(p.quat), 6);
@@ -2431,8 +2763,8 @@ export class Game {
       const k = 1 - Math.exp(-dt * 9);
       this.camPos.lerp(back, k);
       this.camLook.lerp(look, 1 - Math.exp(-dt * 14));
-      this.camUp.lerp(this.v3.set(0, 1, 0).applyQuaternion(p.quat), 1 - Math.exp(-dt * 4)).normalize();
-      fov = 68 + (p.boosting ? 14 : 0) + (p.speed - 70) * 0.03;
+      this.camUp.lerp(this.rail ? this.rail.up : this.aim.locked ? this.UP : this.v3.set(0, 1, 0).applyQuaternion(p.quat), 1 - Math.exp(-dt * 4)).normalize();
+      fov = this.rail ? 60 + (p.boosting ? 9 : 0) : 68 + (p.boosting ? 14 : 0) + (p.speed - 70) * 0.03;
     }
     this.trauma = Math.max(0, this.trauma - dt * 1.4);
     const sh = this.trauma * this.trauma;
@@ -2495,8 +2827,8 @@ export class Game {
     if (incoming && this.time > this.incomingBeep) { this.incomingBeep = this.time + 0.35; gsfx.lock(); }
     let warning: string | null = null;
     if (this.phase === 'playing' && p.alive) {
-      if (p.pos.distanceTo(this.zoneCenter) > ARENA) warning = this.outOfBoundsT > 2.5 ? 'AUTOPILOT: TURNING BACK' : 'LEAVING THE COMBAT ZONE';
-      else if (this.act === 4 && this.flags.phase === 1 && this.voss && this.voss.pos.distanceTo(p.pos) > 1100) warning = 'LOSING TARGET · BOOST!';
+      if (!this.rail && p.pos.distanceTo(this.zoneCenter) > ARENA) warning = this.outOfBoundsT > 2.5 ? 'AUTOPILOT: TURNING BACK' : 'LEAVING THE COMBAT ZONE';
+      else if (this.act === 4 && this.rail && this.rail.lead > 420) warning = 'HE\u2019S GETTING AWAY · BOOST!';
       else if (p.hull < p.maxHull * 0.25) warning = this.location === 'relay' ? 'HULL CRITICAL · REPAIR AT THE RELAY' : 'HULL CRITICAL';
     }
     this.store.set({
@@ -2520,7 +2852,7 @@ export class Game {
       case 3: { const g = this.dread?.parts.filter(p => p.role === 'generator' && !p.alive).length ?? 0; return { title, count: `${g}/2 generators` }; }
       case 4: {
         const v = this.voss;
-        return { title, count: v ? `${Math.round(v.pos.distanceTo(this.player.pos))} m` : '', bar: v ? { label: 'KAEL VOSS', value: Math.round((v.hp / v.maxHp) * 100), tone: 'boss' } : undefined };
+        return { title: 'Run him down the corridor. Boost to close in', count: v ? `${Math.round(v.pos.distanceTo(this.player.pos))} m` : '', bar: v ? { label: 'KAEL VOSS', value: Math.round((v.hp / v.maxHp) * 100), tone: 'boss' } : undefined };
       }
       case 5: {
         const c = this.dread?.parts.filter(p => p.role === 'reactor' && !p.alive).length ?? 2;
@@ -2574,8 +2906,14 @@ export class Game {
       c.beginPath(); c.arc(aim.x, aim.y, 19, Math.PI * 0.75, Math.PI * 0.75 + (p.heat / 100) * Math.PI * 0.5); c.stroke();
       c.lineWidth = 1.5;
     }
+    // Mouse aim: where you're looking (the ship's nose circle swings round to meet it)
+    if (this.aim.locked && !this.rail) {
+      c.strokeStyle = 'rgba(255,255,255,0.75)';
+      c.beginPath(); c.moveTo(W / 2 - 6, H / 2); c.lineTo(W / 2 - 2, H / 2); c.moveTo(W / 2 + 2, H / 2); c.lineTo(W / 2 + 6, H / 2);
+      c.moveTo(W / 2, H / 2 - 6); c.lineTo(W / 2, H / 2 - 2); c.moveTo(W / 2, H / 2 + 2); c.lineTo(W / 2, H / 2 + 6); c.stroke();
+    }
     // Steering cursor (virtual stick)
-    if (!this.touch && this.input.mouseIn) {
+    if (!this.touch && this.input.mouseIn && !this.aim.locked && !this.rail) {
       const half = Math.min(W, H) / 2;
       const sx = W / 2 + this.input.stickX * half, sy = H / 2 - this.input.stickY * half;
       c.strokeStyle = 'rgba(255,255,255,0.55)';

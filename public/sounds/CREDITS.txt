@@ -2,3 +2,5 @@ Sound effects: "Sci-fi Sounds" by Kenney (https://kenney.nl), CC0 1.0 (public do
 Converted from OGG to AAC (.m4a) so every browser can play them.
 Rock impacts (impactMining, impactPunch, footstep_concrete): "Impact Sounds" by Kenney (https://kenney.nl), CC0 1.0.
 Optional: drop your own asteroid-break.mp3 here and the portfolio will use it for shattered asteroids.
+asteroid_smash.m4a: "rock_breaking" by Blender Foundation (https://opengameart.org/content/rockbreaking), CC-BY 3.0. Trimmed to 4 s with a fade-out.
+boom_deep_1.m4a, boom_deep_2.m4a: "Boom Pack 1" by dklon (https://opengameart.org/content/boom-pack-1), CC-BY 3.0.

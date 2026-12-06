@@ -107,7 +107,8 @@ void main(){
   float ring = exp(-pow((r - R) / w, 2.0)) * exp(-uT * 6.0);
   float inner = exp(-pow((r - R * 0.93) / (w * 0.8), 2.0)) * exp(-uT * 7.0);
   float flash = exp(-uT * 13.0) * exp(-r * r * 2.2);
-  vec3 add = vec3(0.8, 0.9, 1.0) * ring * 0.32 + vec3(0.55, 0.42, 1.0) * inner * 0.16 + vec3(0.92, 0.95, 1.0) * flash * 0.38;
+  // No ring or flash in the middle of the view: just a faint whole-frame lift at the moment of the jump
+  vec3 add = vec3(0.6, 0.7, 1.0) * exp(-uT * 6.0) * 0.06 + 0.0 * (ring + inner + flash);
   float vignette = smoothstep(0.55, 1.5, r) * uMotion * 0.55;   // the edges close in at speed
   gl_FragColor = vec4(add, vignette);
 }`;
@@ -306,17 +307,38 @@ const getRockMaterial = () => {
 };
 const newSeed = () => Math.floor(Math.random() * 1e9);
 
+// Each rock gets its own copy of the material with a fresnel rim term (the standard rim-light
+// technique): light from nearby violet text shows up as a glow on the rock's edge that faces it,
+// strongest at grazing angles, instead of as a hot spot on the surface.
+const VIOLET = new THREE.Color('#a78bfa').convertSRGBToLinear();
+const makeRimRockMaterial = () => {
+  const m = getRockMaterial().clone();
+  const uniforms = { uRimDir: { value: new THREE.Vector3(0, 0, 1) }, uRimAmt: { value: 0 }, uRimColor: { value: VIOLET.clone() } };
+  m.userData.rim = uniforms;
+  m.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRimDir;\nuniform float uRimAmt;\nuniform vec3 uRimColor;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float rimF = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+        float rimSide = smoothstep(-0.2, 0.9, dot(normal, uRimDir));
+        totalEmissiveRadiance += uRimColor * rimF * rimSide * uRimAmt;`);
+  };
+  m.customProgramCacheKey = () => 'rock-rim-v1';
+  return m;
+};
+
 // Every live rock, so the text-glow lights can find the ones near violet text
 const rockRegistry = new Set<THREE.Mesh>();
 // One shared impact flash: adding/removing lights would make three.js recompile every material
 const impactLight = new THREE.PointLight('#ffb070', 0, 14, 2);
 
-// Light from the page: violet headings and accents cast a glow on asteroids that drift near them
+// Light from the page: violet headings and accents put a violet rim on rocks that drift near them,
+// fading in and out smoothly. White text leaves them alone.
 const TextGlow = () => {
   const { camera, size } = useThree();
-  const lights = useMemo(() => [0, 1].map(() => new THREE.PointLight('#a78bfa', 0, 9, 1.6)), []);
   const sources = useRef<DOMRect[]>([]);
-  const tmp = useMemo(() => ({ v: new THREE.Vector3(), dir: new THREE.Vector3() }), []);
+  const tmp = useMemo(() => ({ v: new THREE.Vector3(), d: new THREE.Vector3() }), []);
   useEffect(() => {
     let raf = 0;
     const scan = () => {
@@ -340,36 +362,33 @@ const TextGlow = () => {
 
   useFrame((_, raw) => {
     const dt = Math.min(raw, 0.05);
-    // Score each rock by how close it is (on screen) to violet text
-    const picks: { rock: THREE.Mesh; glow: number; dx: number; dy: number }[] = [];
     rockRegistry.forEach(rock => {
+      const rim = (rock.material as THREE.Material).userData?.rim;
+      if (!rim) return;
       tmp.v.copy(rock.position).project(camera);
-      if (tmp.v.z > 1) return;
-      const sx = (tmp.v.x + 1) / 2 * size.width, sy = (1 - tmp.v.y) / 2 * size.height;
-      let best = 1e9, bx = 0, by = 0;
-      for (const r of sources.current) {
-        const cx = Math.max(r.left, Math.min(sx, r.right)), cy = Math.max(r.top, Math.min(sy, r.bottom));
-        const d = Math.hypot(sx - cx, sy - cy);
-        if (d < best) { best = d; bx = cx; by = cy; }
+      let target = 0;
+      if (tmp.v.z < 1) {
+        const sx = (tmp.v.x + 1) / 2 * size.width, sy = (1 - tmp.v.y) / 2 * size.height;
+        let best = 1e9, bx = 0, by = 0;
+        for (const r of sources.current) {
+          const cx = Math.max(r.left, Math.min(sx, r.right)), cy = Math.max(r.top, Math.min(sy, r.bottom));
+          const d = Math.hypot(sx - cx, sy - cy);
+          if (d < best) { best = d; bx = cx; by = cy; }
+        }
+        target = 1 - THREE.MathUtils.smoothstep(best, 20, 240);
+        if (target > 0) {
+          // Direction to the text, in view space (the rim faces it, tipped slightly towards you)
+          tmp.d.set(bx - sx, -(by - sy), 0).normalize();
+          rim.uRimDir.value.lerp(tmp.d.set(tmp.d.x, tmp.d.y, 0.35).normalize(), 1 - Math.exp(-dt * 6)).normalize();
+        }
       }
-      const glow = 1 - THREE.MathUtils.smoothstep(best, 30, 260);
-      if (glow > 0) picks.push({ rock, glow, dx: bx - sx, dy: by - sy });
-    });
-    picks.sort((a, b) => b.glow - a.glow);
-    lights.forEach((l, i) => {
-      const p = picks[i];
-      const target = p ? p.glow * 28 : 0;
-      l.intensity += (target - l.intensity) * (1 - Math.exp(-dt * 3)); // fades in and out, never pops
-      if (p) {
-        const r = Math.max(p.rock.scale.x, p.rock.scale.y);
-        // Sit the light on the side of the rock that faces the text, a little towards the camera
-        tmp.dir.set(p.dx, -p.dy, 0).normalize();
-        l.position.copy(p.rock.position).addScaledVector(tmp.dir, r * 1.5);
-        l.position.z += r * 1.1;
-      }
+      const cur = rock.userData.rimAmt ?? 0;
+      const next = cur + (target * 1.3 - cur) * (1 - Math.exp(-dt * 2.5));
+      rock.userData.rimAmt = next;
+      rim.uRimAmt.value = next;
     });
   });
-  return <>{lights.map((l, i) => <primitive key={i} object={l} />)}</>;
+  return null;
 };
 
 const isUiTarget = (e: ThreeEvent<MouseEvent | PointerEvent>) =>
@@ -381,7 +400,8 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
   const ref = useRef<THREE.Mesh>(null);
   const { viewport, camera } = useThree();
   const geometry = useMemo(() => makeRockGeometry(newSeed(), intro ? 24 : 18), [intro]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
+  const material = useMemo(() => makeRimRockMaterial(), []);
+  useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
   const s = useMemo(() => (intro ? 1.3 : 0.8 + Math.random() * 0.7), [intro]);
   // Potato, peanut or slab: stretch each rock differently on top of its own noise
   const scale = useMemo(() => {
@@ -453,7 +473,7 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
       ref={ref}
       scale={scale}
       geometry={geometry}
-      material={getRockMaterial()}
+      material={material}
       onClick={shatter}
       onPointerOver={e => { if (!isUiTarget(e)) document.body.style.cursor = 'crosshair'; }}
       onPointerOut={() => { document.body.style.cursor = ''; }}
@@ -736,66 +756,116 @@ const CometManager = () => {
 };
 
 // ==========================================
-// WORMHOLE: the trip into the game. After the jump to lightspeed you're pulled into a tunnel of
-// lensed light (think Interstellar): swirling gas walls, starlight streaming past, an Einstein ring
-// and the light at the end. Coming back out runs it in reverse.
+// VOYAGE: the trip into the game. At lightspeed the real stars streak past and you tear through
+// clouds of glowing gas and past distant galaxies, crossing the universe on the way somewhere.
+// Nothing sits in the middle of the view: the motion is the effect.
 // ==========================================
-const wormFrag = /* glsl */ `
-uniform float uT, uI, uAspect;
-varying vec2 vP;
-float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ s += a * vnoise(p); p = p * 2.03 + 1.7; a *= 0.5; } return s; }
-void main(){
-  vec2 p = vP * vec2(uAspect, 1.0);
-  float r = length(p);
-  float ang = atan(p.y, p.x);
-  float z = 0.32 / max(r, 0.015);             // depth down the tunnel
-  float t = uT;
-  // Angle wrapped to 0..1 and every lookup blended with its neighbour one turn away: no seam
-  float w = fract(ang / 6.2831853 + z * 0.045 + t * 0.06);
-  float y = z * 0.9 + t * 2.4;
-  float gas = mix(fbm(vec2(w * 7.0, y * 0.55)), fbm(vec2((w - 1.0) * 7.0, y * 0.55)), w);
-  float fil = pow(mix(fbm(vec2(w * 18.2, y * 0.2) + 4.2), fbm(vec2((w - 1.0) * 18.2, y * 0.2) + 4.2), w), 3.0) * 2.2;
-  float sy = floor(z * 2.0 + t * 5.0);
-  float streak = smoothstep(0.93, 1.0, mix(vnoise(vec2(w * 160.0, sy)), vnoise(vec2((w - 1.0) * 160.0, sy)), w));
-  vec3 blue = vec3(0.22, 0.42, 1.0), violet = vec3(0.62, 0.36, 1.0), gold = vec3(1.0, 0.68, 0.36);
-  vec3 col = mix(blue, violet, smoothstep(0.3, 0.8, gas)) * gas * 1.25 + gold * fil * 0.9;
-  col += vec3(0.85, 0.92, 1.0) * streak * 1.6;
-  col *= smoothstep(0.02, 0.3, r) * (1.0 - smoothstep(1.0, 1.7, r));
-  float core = exp(-r * r * 120.0) * 2.2;
-  float ring = exp(-pow((r - 0.12 - 0.012 * sin(t * 2.7)) / 0.014, 2.0)) * 0.9;
-  col += vec3(1.0, 0.96, 0.9) * core + vec3(0.78, 0.86, 1.0) * ring;
-  float a = uI * (0.55 + 0.4 * smoothstep(0.1, 0.9, r));
-  gl_FragColor = vec4(col * uI, a);
-}`;
+const cloudTexture = (seed: number) => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const rnd = mulberry32(seed);
+  for (let i = 0; i < 26; i++) {
+    const x = 64 + (rnd() - 0.5) * 70, y = 64 + (rnd() - 0.5) * 70, r = 14 + rnd() * 34;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(255,255,255,${0.08 + rnd() * 0.12})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  // Fade the edges so a cloud never shows its square
+  ctx.globalCompositeOperation = 'destination-in';
+  const m = ctx.createRadialGradient(64, 64, 20, 64, 64, 64);
+  m.addColorStop(0, 'rgba(0,0,0,1)');
+  m.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = m;
+  ctx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+};
 
-const Wormhole = () => {
-  const { size } = useThree();
-  const mesh = useRef<THREE.Mesh>(null);
-  const mat = useMemo(() => new THREE.ShaderMaterial({
-    uniforms: { uT: { value: 0 }, uI: { value: 0 }, uAspect: { value: 1 } },
-    vertexShader: boomVert, fragmentShader: wormFrag,
-    transparent: true, depthTest: false, depthWrite: false,
-    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-  }), []);
-  const quad = useMemo(() => new THREE.PlaneGeometry(2, 2), []);
-  useEffect(() => () => { mat.dispose(); quad.dispose(); }, [mat, quad]);
+const DUST = 700;
+const Voyage = () => {
+  const group = useRef<THREE.Group>(null);
+  const parts = useMemo(() => {
+    const cloudTex = [cloudTexture(3), cloudTexture(8), cloudTexture(21)];
+    const tints = ['#5b3fd6', '#2563eb', '#be185d', '#0e7490', '#7e22ce'];
+    const clouds: { sprite: THREE.Sprite; base: number }[] = [];
+    const place = (sp: THREE.Sprite, far: boolean) => {
+      // Huge, faint and well off to the side: colour sweeping past the edges of the frame
+      const ang = Math.random() * Math.PI * 2;
+      const r = 260 + Math.random() * 380;
+      sp.position.set(Math.cos(ang) * r, Math.sin(ang) * r * 0.6, far ? -900 - Math.random() * 600 : -150 - Math.random() * 1200);
+      sp.scale.setScalar(450 + Math.random() * 500);
+      sp.material.rotation = Math.random() * Math.PI * 2;
+    };
+    for (let i = 0; i < 18; i++) {
+      const m = new THREE.SpriteMaterial({ map: cloudTex[i % 3], color: tints[i % tints.length], transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: 0 });
+      const sp = new THREE.Sprite(m);
+      place(sp, false);
+      clouds.push({ sprite: sp, base: 0.1 + Math.random() * 0.08 });
+    }
+    // Fine dust right around you: the closest, fastest streaks are what sell the speed
+    const pos = new Float32Array(DUST * 6);
+    const col = new Float32Array(DUST * 6);
+    const seeds = new Float32Array(DUST * 3);
+    for (let i = 0; i < DUST; i++) {
+      const a = Math.random() * Math.PI * 2, r = 3 + Math.pow(Math.random(), 0.6) * 70;
+      seeds.set([Math.cos(a) * r, Math.sin(a) * r * 0.75, -Math.random() * 400], i * 3);
+      const b = 0.4 + Math.random() * 0.6;
+      col.set([b * 0.75, b * 0.85, b, 0, 0, 0], i * 6);
+    }
+    const dg = new THREE.BufferGeometry();
+    dg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    dg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const dm = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
+    const dust = new THREE.LineSegments(dg, dm);
+    dust.frustumCulled = false;
+    return { clouds, place, cloudTex, dust, seeds };
+  }, []);
+  useEffect(() => () => {
+    parts.clouds.forEach(i => i.sprite.material.dispose());
+    parts.cloudTex.forEach(t => t.dispose());
+    parts.dust.geometry.dispose();
+    (parts.dust.material as THREE.Material).dispose();
+  }, [parts]);
+
   useFrame((_, raw) => {
     const dt = Math.min(raw, 0.05);
-    // Opens once you're already at lightspeed; closes as you arrive back
-    const target = warpDrive.portal > 0.5 && warpDrive.level > 0.55 ? 1 : 0;
-    const rate = target > warpDrive.portalLevel ? 1.1 : 0.75;
+    const target = warpDrive.portal > 0.5 && warpDrive.level > 0.5 ? 1 : 0;
+    const rate = target > warpDrive.portalLevel ? 1.3 : 0.8;
     warpDrive.portalLevel += (target - warpDrive.portalLevel) * (1 - Math.exp(-rate * dt));
     if (warpDrive.portalLevel < 0.002 && target === 0) warpDrive.portalLevel = 0;
-    const I = warpDrive.portalLevel;
-    mat.uniforms.uI.value = THREE.MathUtils.smoothstep(I, 0, 1);
-    mat.uniforms.uT.value += dt * (0.4 + I * 1.2);
-    mat.uniforms.uAspect.value = size.width / size.height;
-    if (mesh.current) mesh.current.visible = I > 0.002;
+    const L = warpDrive.portalLevel;
+    if (group.current) group.current.visible = L > 0.002;
+    if (L <= 0.002) return;
+    const fade = THREE.MathUtils.smoothstep(L, 0, 1);
+    const speed = 80 + 1400 * L * L;
+    for (const it of parts.clouds) {
+      const sp = it.sprite;
+      sp.position.z += speed * 0.5 * dt;
+      if (sp.position.z > 60) parts.place(sp, true);
+      const z = sp.position.z;
+      sp.material.opacity = it.base * THREE.MathUtils.smoothstep(z, -1500, -900) * (1 - THREE.MathUtils.smoothstep(z, -40, 60)) * fade;
+    }
+    const P = parts.dust.geometry.attributes.position as THREE.BufferAttribute;
+    const S = parts.seeds;
+    const len = 2 + speed * 0.045;
+    for (let i = 0; i < DUST; i++) {
+      let z = S[i * 3 + 2] + speed * dt;
+      if (z > 1) z -= 400;
+      S[i * 3 + 2] = z;
+      P.setXYZ(i * 2, S[i * 3], S[i * 3 + 1], z);
+      P.setXYZ(i * 2 + 1, S[i * 3], S[i * 3 + 1], z - len);
+    }
+    P.needsUpdate = true;
+    (parts.dust.material as THREE.LineBasicMaterial).opacity = 0.8 * fade;
   });
-  return <mesh ref={mesh} geometry={quad} material={mat} frustumCulled={false} renderOrder={30} visible={false} />;
+  return (
+    <group ref={group} visible={false}>
+      {parts.clouds.map((it, i) => <primitive key={i} object={it.sprite} />)}
+      <primitive object={parts.dust} />
+    </group>
+  );
 };
 
 // Pointer events come from the whole page (the content sits above the canvas), but not during the game
@@ -829,7 +899,7 @@ const Background3D = () => {
         <color attach="background" args={['#000000']} />
         <EventGate enabled={!active && !launching} />
         <StarField />
-        <Wormhole />
+        <Voyage />
         <CometManager />
         <AsteroidManager />
       </Canvas>

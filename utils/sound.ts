@@ -117,6 +117,8 @@ const SAMPLE_FILES = {
   impact: ['impactMetal_000', 'impactMetal_001'],
   shield: ['forceField_000'],
   thruster: ['thrusterFire_000'],
+  smash: ['asteroid_smash'],
+  deepBoom: ['boom_deep_1', 'boom_deep_2'],
   rockHit: ['impactMining_000', 'impactMining_001', 'impactMining_002', 'impactMining_003'],
   thud: ['impactPunch_heavy_000', 'impactPunch_heavy_001'],
   pebble: ['footstep_concrete_000', 'footstep_concrete_002'],
@@ -201,13 +203,13 @@ export const playSample = (name: SampleName, opts: { volume?: number; rate?: num
   return true;
 };
 
-// Shattering an asteroid: a heavy thud and a rock crack, debris trickling after, all ringing out softly
+// Smashing an asteroid, film-style: a recorded rock explosion with its avalanche of debris
+// (Blender Foundation, CC-BY), a deep boom underneath (dklon, CC-BY) and a sub-bass drop you feel
 const rockBreak = (size = 2) => {
-  if (customRock) { playSample('rockHit', { buffer: customRock, volume: 0.75, jitter: 0.04, reverb: 0.25 }); return true; }
-  if (!playSample('thud', { volume: 0.4 + size * 0.06, rate: 0.78 - size * 0.05, jitter: 0.05, reverb: 0.35 })) return false;
-  playSample('rockHit', { volume: 0.32, rate: 0.85, jitter: 0.08, delay: 0.015, reverb: 0.4 });
-  playSample('boom', { volume: 0.1 + size * 0.03, rate: 0.75, jitter: 0.05, duration: 1.4, reverb: 0.3 });
-  for (let i = 0; i < 6; i++) playSample('pebble', { volume: 0.08 + Math.random() * 0.08, rate: 0.7 + Math.random() * 0.6, jitter: 0, delay: 0.12 + i * 0.07 + Math.random() * 0.08, reverb: 0.5 });
+  if (customRock) { playSample('rockHit', { buffer: customRock, volume: 0.8, jitter: 0.04, reverb: 0.2 }); return true; }
+  if (!playSample('smash', { volume: 0.7 + size * 0.05, rate: 1.04 - size * 0.04, jitter: 0.05, reverb: 0.15 })) return false;
+  playSample('deepBoom', { volume: 0.45 + size * 0.08, rate: 0.9 - size * 0.05, jitter: 0.04, reverb: 0.25 });
+  tone('sine', 72, 26, 1.3 + size * 0.2, 0.22 + size * 0.04);
   return true;
 };
 

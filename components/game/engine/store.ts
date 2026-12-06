@@ -58,6 +58,7 @@ export interface Snapshot {
   hangarPrompt: boolean;
   shipId: string;
   padlock: boolean;
+  mouseAim: boolean; // pointer locked: the ship flies where you look
 }
 
 export class Store<T extends object> {

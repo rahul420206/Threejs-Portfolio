@@ -460,3 +460,79 @@ export class Trail {
     this.mat.dispose();
   }
 }
+
+// ---------------------------------------------------------------------------
+// Engine trail for free flight: a camera-facing ribbon that follows a ship through any manoeuvre,
+// thin and hot at the nozzle, tapering and fading behind (the Star Wars-style streak)
+// ---------------------------------------------------------------------------
+export class Ribbon {
+  readonly mesh: THREE.Mesh;
+  private pts: Float32Array;
+  private positions: Float32Array;
+  private alphas: Float32Array;
+  private mat: THREE.ShaderMaterial;
+  private a = new THREE.Vector3();
+  private b = new THREE.Vector3();
+  private c = new THREE.Vector3();
+
+  constructor(private count: number, private width: number, color: RGB, private spacing = 1.6) {
+    this.pts = new Float32Array(count * 3);
+    this.positions = new Float32Array(count * 2 * 3);
+    this.alphas = new Float32Array(count * 2);
+    const index: number[] = [];
+    for (let i = 0; i < count - 1; i++) { const k = i * 2; index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
+    geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.alphas, 1));
+    geo.setIndex(index);
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Vector3(color[0], color[1], color[2]) } },
+      vertexShader: trailVert, fragmentShader: trailFrag,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    this.mesh = new THREE.Mesh(geo, this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 3;
+  }
+
+  reset(head: THREE.Vector3) { for (let i = 0; i < this.count; i++) this.pts.set([head.x, head.y, head.z], i * 3); }
+
+  update(head: THREE.Vector3, cam: THREE.Vector3, strength: number) {
+    const p = this.pts;
+    // Teleported (respawn, jump, or frozen during a cutscene): start the trail afresh
+    const jx = head.x - p[0], jy = head.y - p[1], jz = head.z - p[2];
+    if (jx * jx + jy * jy + jz * jz > 3600) this.reset(head);
+    // Lay points down at a fixed spacing, so the trail is the same length at any frame rate
+    for (let guard = 0; guard < this.count; guard++) {
+      const dx = head.x - p[3], dy = head.y - p[4], dz = head.z - p[5];
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < this.spacing) break;
+      const k = this.spacing / d;
+      const nx = p[3] + dx * k, ny = p[4] + dy * k, nz = p[5] + dz * k;
+      p.copyWithin(6, 3, (this.count - 1) * 3);
+      p[3] = nx; p[4] = ny; p[5] = nz;
+    }
+    p[0] = head.x; p[1] = head.y; p[2] = head.z;
+    const n = this.count;
+    for (let i = 0; i < n; i++) {
+      const i0 = Math.max(0, i - 1) * 3, i1 = Math.min(n - 1, i + 1) * 3, k = i * 3;
+      this.a.set(p[i0] - p[i1], p[i0 + 1] - p[i1 + 1], p[i0 + 2] - p[i1 + 2]); // along the trail
+      this.b.set(cam.x - p[k], cam.y - p[k + 1], cam.z - p[k + 2]); // towards the camera
+      this.c.crossVectors(this.a, this.b);
+      const l = this.c.length() || 1;
+      const t = i / (n - 1);
+      const w = this.width * (1 - t * 0.85) / l;
+      const o = i * 6;
+      this.positions[o] = p[k] - this.c.x * w; this.positions[o + 1] = p[k + 1] - this.c.y * w; this.positions[o + 2] = p[k + 2] - this.c.z * w;
+      this.positions[o + 3] = p[k] + this.c.x * w; this.positions[o + 4] = p[k + 1] + this.c.y * w; this.positions[o + 5] = p[k + 2] + this.c.z * w;
+      // Fade out near the camera so a trail never smears across the screen
+      const camFade = Math.min(1, Math.max(0, (this.b.length() - 20) / 45));
+      const alpha = Math.pow(1 - t, 1.7) * Math.min(1, i * 0.6) * strength * camFade;
+      this.alphas[i * 2] = this.alphas[i * 2 + 1] = alpha;
+    }
+    this.mesh.geometry.attributes.position.needsUpdate = true;
+    this.mesh.geometry.attributes.aAlpha.needsUpdate = true;
+  }
+
+  dispose() { this.mesh.geometry.dispose(); this.mat.dispose(); }
+}

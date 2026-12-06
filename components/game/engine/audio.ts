@@ -31,8 +31,9 @@ export const gsfx = {
   },
   enemyShot: () => { if (!playSample('enemyLaser', { volume: 0.12, rate: 0.85, jitter: 0.1 })) tone('square', 320, 110, 0.16, 0.022); },
   explosion: (size = 1) => {
-    if (playSample('crunch', { volume: Math.min(0.75, 0.32 + size * 0.1), rate: Math.max(0.7, 1.15 - size * 0.08) })) {
-      if (size >= 1.5) playSample('boom', { volume: Math.min(0.7, 0.15 + size * 0.1), rate: Math.max(0.6, 1.1 - size * 0.08) });
+    if (playSample('crunch', { volume: Math.min(0.7, 0.3 + size * 0.09), rate: Math.max(0.7, 1.15 - size * 0.08), reverb: 0.15 })) {
+      if (size >= 1.5) playSample('deepBoom', { volume: Math.min(0.85, 0.25 + size * 0.12), rate: Math.max(0.6, 1.0 - size * 0.06), reverb: 0.25 });
+      if (size >= 3) playSample('smash', { volume: Math.min(0.6, size * 0.1), rate: 0.85, duration: 2.5, reverb: 0.2 });
       return;
     }
     noise(0.3 + size * 0.22, Math.min(0.5, 0.22 + size * 0.09), 1500 + size * 500);

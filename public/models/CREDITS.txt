@@ -1,2 +1,6 @@
 Starfighter models: "Ultimate Spaceships" by Quaternius (https://quaternius.com), CC0 1.0 (public domain).
 Textures were downscaled to 1024px JPEG for the web.
+
+nasa/iss.glb, nasa/shuttle.glb, nasa/hubble.glb, nasa/voyager.glb: NASA 3D Resources (https://science.nasa.gov/3d-resources/).
+NASA models are free to use; NASA does not endorse this project. Used as published (Draco-compressed glTF).
+../draco/: Draco decoder from Google's Draco project (Apache 2.0), as shipped with three.js.

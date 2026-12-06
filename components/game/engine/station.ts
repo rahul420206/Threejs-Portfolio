@@ -14,9 +14,23 @@ export interface Station {
   dispose: () => void;
 }
 
-export function buildStation(a: Assets): Station {
+export function buildStation(a: Assets, iss?: THREE.Group): Station {
   const group = new THREE.Group();
   const disposables: { dispose: () => void }[] = [];
+  if (iss) {
+    // The relay is NASA's International Space Station model, with running lights
+    iss.rotation.set(0.25, 0.7, 0.1);
+    group.add(iss);
+    const beacons: THREE.Sprite[] = [];
+    const pts: [number, number, number, boolean][] = [[0, 30, 0, true], [140, 0, 0, false], [-140, 0, 0, false], [0, -25, 60, true], [0, -25, -60, true]];
+    for (const [x, y, z, red] of pts) {
+      const b = glowSprite(a, red ? hdr(6, 0.6, 0.4) : hdr(1, 3, 6), 8);
+      b.position.set(x, y, z).applyEuler(iss.rotation);
+      group.add(b);
+      beacons.push(b);
+    }
+    return { group, ring: new THREE.Group(), dish: new THREE.Group(), beacons, radius: 150, dispose: () => {} };
+  }
   const geo = <T extends THREE.BufferGeometry>(g: T) => { disposables.push(g); return g; };
   const hull = a.hullMat, dark = a.darkMat;
   const windowMat = new THREE.MeshStandardMaterial({ color: 0x223044, emissive: hdr(2.2, 1.7, 0.9), emissiveIntensity: 1, roughness: 0.6 });

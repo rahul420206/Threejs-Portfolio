@@ -19,9 +19,9 @@ The background uses the same rock generator as the game (`components/game/engine
 
 ### 🎯 Interactive Physics
 
-Click an asteroid (anywhere on the page, even over the text) to shatter it into tumbling fragments with a dust cloud and an impact flash. The sound is layered from CC0 recordings (a heavy rock thud, a rock crack, debris trickling down) through a soft reverb so it rings out naturally. To use your own sound instead (for example one you downloaded from Pixabay), save it as `public/sounds/asteroid-break.mp3`.
+Click an asteroid (anywhere on the page, even over the text) to shatter it into tumbling fragments with a dust cloud and an impact flash. The sound is a film-style smash: a real recording of rock breaking apart, layered with a deep cinematic boom and a low sub rumble, through a soft reverb so it rings out instead of cutting off. To use your own sound instead (for example one you downloaded from Pixabay), save it as `public/sounds/asteroid-break.mp3`.
 
-Asteroids are lit by the page: violet headings and accents cast a soft violet glow on rocks that drift near them, fading as they move away (white text leaves them as they are). Stars are drawn at infinity, so a rock always covers them. In hyperspace, rocks whip past with the stars. The first rock comes straight out of the centre of deep space at you.
+Asteroids are lit by the page: when a rock drifts near violet headings or accents, its edge picks up a violet rim light on the side facing the text (a fresnel rim, the usual technique for this in three.js), fading as it moves away. White text leaves rocks as they are. Stars are drawn at infinity, so a rock always covers them. In hyperspace, rocks whip past with the stars. The first rock comes straight out of the centre of deep space at you.
 
 ### ☄️ Comets
 
@@ -29,18 +29,21 @@ Once in a while (every few minutes) a comet streaks across the sky the way films
 
 ### 🎮 PERIHELION: LAST LIGHT — a free-flight space combat game inside the portfolio
 
-Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the camera, the stars snap to lightspeed, and you fall through a wormhole (swirling lensed light, an Einstein ring, the light at the end of the tunnel) while the game loads, then drop out beside the Perihelion Relay. Coming back runs the wormhole in reverse.
+Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the camera and the stars stretch into lightspeed. While the game loads you rush through deep space: dense star streaks and dust tear past, with faint nebula colour sweeping by at the edges of the frame and nothing blocking the view ahead. You drop out beside the Perihelion Relay. Coming back runs the trip in reverse.
 
 **The story (original):** the Relay is the only link between the outer colonies and the rest of humanity, and Warlord Kael Voss of the Obsidian Armada wants it dark. You're Nova, the last pilot on station, with your wingman Juno and Commander Hale on the radio. Short, skippable **cutscenes** (letterboxed, with dialogue) introduce each act, and you **hyperspace-jump between three places**, shown on a galaxy route: the **Perihelion Relay**, the burning **Cinder Expanse** nebula and the **Kepler Belt** asteroid field. Five acts:
 
 1. **Scramble** (Relay): chase down raiders fleeing to the sensor buoys.
 2. **Hold the line** (Relay): stop three escorted bombers before their torpedoes hit the relay (you can shoot torpedoes down).
 3. **Dread Sovereign** (Cinder Expanse): jump to the Armada's staging area. Destroy the dreadnought's shield generators under flak while its hangar launches fighters. Voss jams your radar, then bails out and jumps away.
-4. **The chase** (Kepler Belt): follow him through the asteroids, dodging his mines and tumbling rocks. Wear him down and he turns to fight with a Black Talon ace, then flees again.
+4. **The chase** (Kepler Belt): a straight trench run down a rock canyon (the Death Star trench / Star Fox / Rogue Squadron idea, not circling round). Forward speed is automatic; you slide across the lane to line up on Voss and weave round rocks and the mines he drops. Hitting a rock slows you and he pulls away; **boost** to close the gap, and if he gets too far ahead for too long he escapes. Wear him down and two Black Talon aces join him; break him and he jumps for the relay.
 5. **Last light** (Relay): the dreadnought jumps in to ram the relay. Blow both reactor cores before the timer runs out, then finish Voss in a duel.
 
 **How it plays**
 - **Free flight anywhere** in a 3D combat zone (station, asteroid belt, dreadnought, planet), not a fixed path. Arcade flight model: slower is tighter, boost trades turning for speed, a little drift in hard turns.
+- **Mouse aim** (as in War Thunder's arcade mode and many modern space shooters): click the game to capture the mouse, then just look where you want to go. The ship turns and banks to follow the centre crosshair, the horizon stays level, and the guns converge on what you're looking at. Esc releases the mouse and pauses. Without capture, the mouse still works as a virtual stick, and gamepad and touch are unchanged.
+- **Engine trails** on every ship: ion trails in each side's colour (cyan for you, green for Juno, orange for raiders, magenta for Voss), so you can follow a fight at a glance.
+- **Real spacecraft:** the Perihelion Relay is NASA's model of the International Space Station, with a Space Shuttle and the Hubble Space Telescope parked nearby and an old Voyager probe drifting at the mouth of the Kepler Belt trench.
 - **You do the chasing:** most enemies break away from you on curving paths and jink when you're on their tail; only one at a time (two on Ace) gets to come after you, and it gives up if it sits behind you too long. Your ship out-turns them.
 - **Camera that helps:** the chase cam leans toward nearby targets, and holding **C** (or toggling **V**) switches to a target view that keeps both your ship and the enemy in frame.
 - **No hold-to-win:** lasers overheat (fire in bursts), aces pop flares against your missiles, and enemy missiles force you to use your own flares or break hard.
@@ -54,7 +57,7 @@ Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the ca
 
 | | Desktop | Gamepad | Touch |
 |---|---|---|---|
-| Steer | Mouse (virtual stick) or arrows | Left stick | Left thumb drag |
+| Steer | Mouse aim after clicking the game (or virtual stick / arrows) | Left stick | Left thumb drag |
 | Lasers | Hold click | RT | FIRE |
 | Missile (lock first) | Right-click or E | A | MSL |
 | Throttle | W / S | Right stick | auto |
@@ -65,13 +68,17 @@ Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the ca
 | Next target | T or middle-click | X | TGT |
 | Target view | Hold C (V toggles) | R3 | VIEW |
 | Hangar (at the relay) | H | | prompt |
-| Map / pause | M / Esc | Back / Start | buttons |
+| Map / pause | M / Esc (Esc also releases the mouse) | Back / Start | buttons |
 
-**Assets:** starfighters from Quaternius' *Ultimate Spaceships* pack and sound effects from Kenney's *Sci-fi Sounds*, both **CC0** (public domain, free for commercial use). Models are in `public/models` (OBJ + 1024px textures), sounds in `public/sounds` (AAC). The station, dreadnought, planet, nebula, rocks and effects are generated in code. Everything loads only when someone opens the game.
+**Assets:**
+- Starfighters from Quaternius' *Ultimate Spaceships* pack and sound effects from Kenney's *Sci-fi Sounds* and *Impact Sounds*, all **CC0** (public domain). Models in `public/models` (OBJ + 1024px textures), sounds in `public/sounds` (AAC).
+- The ISS, Space Shuttle, Hubble and Voyager are from [NASA's 3D Resources](https://science.nasa.gov/3d-resources/) (free to use; NASA doesn't endorse this project). They're Draco-compressed glTF in `public/models/nasa`, decoded with the Draco decoder in `public/draco`.
+- The asteroid smash uses *Rock Breaking* by the Blender Foundation and booms from *Boom Pack 1* by dklon, both [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) from OpenGameArt; attribution is in `public/sounds/CREDITS.txt`.
+- The dreadnought, planet, nebula, rocks and effects are generated in code. Everything loads only when someone opens the game.
 
 **Under the hood:** own Three.js renderer with an HDR pipeline (bloom, lens flare, motion blur, colour grade, ACES); shaders compile in parallel while the page is in hyperspace; steering-behaviour AI (pursuit with lead, break-offs, jinking, obstacle avoidance); per-frame HUD (radar, brackets, lead pip) drawn on a 2D canvas so React only re-renders a few times a second; dynamic resolution on slow GPUs.
 
-Code: `components/game/engine/Game.ts` (engine, AI, cutscenes, locations), `ships.ts` (models + flyable ships), `station.ts`, `story.ts` (script, dialogue, locations), `GameOverlay.tsx` (HUD, cutscene letterbox, hangar, galaxy route).
+Code: `components/game/engine/Game.ts` (engine, AI, mouse aim, the trench run, cutscenes, locations), `ships.ts` (models + flyable ships), `props.ts` (NASA spacecraft), `station.ts`, `story.ts` (script, dialogue, locations), `fx.ts` (particles, bolts, engine trails), `GameOverlay.tsx` (HUD, cutscene letterbox, hangar, galaxy route).
 
 ### ⚡ Hyperspace navigation
 
