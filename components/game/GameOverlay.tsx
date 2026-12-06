@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Volume2, VolumeX, RotateCcw, FolderGit2, FileText, Mail, Link2, Trophy, Pause, Play, Rocket, Gamepad2, Map as MapIcon, Crosshair, Flame, Gauge, Radio, ArrowRight } from 'lucide-react';
+import { X, Volume2, VolumeX, RotateCcw, FolderGit2, FileText, Mail, Link2, Trophy, Pause, Play, Rocket, Gamepad2, Map as MapIcon, Crosshair, Flame, Gauge, ArrowRight } from 'lucide-react';
 import { useGame, ALL_SKILLS } from './GameContext';
 import { Game } from './engine/Game';
 import { MapBlip, Snapshot } from './engine/store';
 import { DIFFICULTY, Difficulty } from './engine/upgrades';
 import { ACTS, PREMISE, SPEAKERS, LOCATION_INFO } from './engine/story';
+import { Portrait } from './Portrait';
 import { PLAYER_SHIPS } from './engine/ships';
 import { gsfx } from './engine/audio';
 import { PERSONAL_INFO } from '../../constants';
@@ -69,9 +70,12 @@ const Cinema = ({ game, s }: { game: Game; s: Snapshot }) => {
       <motion.div initial={{ height: 0 }} animate={{ height: '15vh' }} className="absolute bottom-0 inset-x-0 bg-black flex items-center justify-center px-6">
         <AnimatePresence mode="wait">
           {c?.text && sp && (
-            <motion.div key={c.text} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="max-w-3xl text-center">
-              <div className="font-mono text-[10px] md:text-xs tracking-[0.3em]" style={{ color: sp.color }}>{sp.name.toUpperCase()}</div>
-              <div className="mt-1 text-sm md:text-lg text-gray-100">{c.text}</div>
+            <motion.div key={c.text} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="flex max-w-3xl items-center gap-4">
+              <Portrait speaker={c.speaker!} color={sp.color} size={76} />
+              <div className="text-left">
+                <div className="font-mono text-[10px] md:text-xs tracking-[0.3em]" style={{ color: sp.color }}>{sp.name.toUpperCase()} <span className="text-white/40">· {sp.role.toUpperCase()}</span></div>
+                <div className="mt-1 text-sm md:text-lg text-gray-100">{c.text}</div>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -279,7 +283,7 @@ const Victory = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => v
       <motion.div initial={{ scale: 0.9, y: 30 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', damping: 18, stiffness: 200, delay: 0.6 }} className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#0a0a12]/90 p-6 md:p-8 shadow-[0_0_60px_rgba(139,92,246,0.35)]">
         <div className="grid gap-6 md:grid-cols-[1fr_15rem]">
           <div>
-            <p className="font-mono text-xs tracking-[0.3em] text-cyan-300">THE RELAY IS SAFE · {DIFFICULTY[s.difficulty].label.toUpperCase()}</p>
+            <p className="font-mono text-xs tracking-[0.3em] text-cyan-300">THE KEY IS HOME · {DIFFICULTY[s.difficulty].label.toUpperCase()}</p>
             <h2 className="mt-1 text-3xl md:text-4xl font-bold text-white">Victory</h2>
             <div className="mt-5 flex items-center gap-5">
               <motion.div initial={{ scale: 2.4, opacity: 0, rotate: -12 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} transition={{ delay: 1, type: 'spring', damping: 10, stiffness: 160 }} className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-2 text-5xl font-black" style={{ color: RANK_COLOR[r.rank], borderColor: RANK_COLOR[r.rank], boxShadow: `0 0 30px ${RANK_COLOR[r.rank]}66` }}>{r.rank}</motion.div>
@@ -296,7 +300,7 @@ const Victory = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => v
                 </div>
               ))}
             </div>
-            <p className="mt-5 text-sm text-gray-400">Built from scratch by Rahul Matta with Three.js: free flight, AI dogfighting and a five-act story, all running in your browser.</p>
+            <p className="mt-5 text-sm text-gray-400">Built from scratch by Rahul Matta with Three.js: high-speed pursuits, a three-act story with voiced cutscenes, all running in your browser.</p>
           </div>
           <div>
             <div className="font-mono text-[10px] tracking-[0.3em] text-gray-500">TOP PILOTS</div>
@@ -416,11 +420,9 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
       {/* Radio */}
       <AnimatePresence>
         {s.comms && sp && (
-          <motion.div key={s.comms.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="absolute inset-x-0 mx-auto bottom-[190px] md:bottom-[200px] w-[min(92vw,560px)]">
+          <motion.div key={s.comms.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="absolute left-3 md:left-6 top-[176px] md:top-[184px] w-[min(92vw,460px)]">
             <div className="flex items-start gap-3 rounded-xl border bg-black/60 px-3.5 py-2.5 backdrop-blur-md" style={{ borderColor: `${sp.color}55`, boxShadow: `0 0 24px ${sp.color}22` }}>
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border" style={{ borderColor: `${sp.color}88`, background: `${sp.color}18` }}>
-                <Radio size={16} style={{ color: sp.color }} />
-              </div>
+              <Portrait speaker={s.comms.speaker} color={sp.color} size={48} />
               <div className="min-w-0">
                 <div className="text-[10px] tracking-[0.2em]" style={{ color: sp.color }}>{sp.name.toUpperCase()} <span className="text-white/40">· {sp.role}</span></div>
                 <div className="mt-0.5 text-[12.5px] md:text-sm leading-snug text-gray-100 font-sans">{s.comms.text}</div>
@@ -437,6 +439,17 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
           <div className="text-sm font-bold text-white">{s.target.name}</div>
           <div className="mx-auto mt-1 h-1.5 w-40 -skew-x-12 overflow-hidden border border-white/15 bg-black/50"><div className="h-full bg-red-400" style={{ width: `${s.target.hp}%` }} /></div>
           <div className="mt-0.5 text-[10px] text-white/50">{s.target.dist} m</div>
+        </div>
+      )}
+
+      {/* Pursuit range: how far ahead the target is. Keep it out of the red */}
+      {s.chase && (
+        <div className="absolute left-1/2 top-[86px] md:top-[100px] -translate-x-1/2 w-[min(70vw,260px)] text-center">
+          <div className={`text-[9px] tracking-[0.3em] ${s.chase.danger > 0 ? 'text-red-300 animate-pulse' : 'text-white/50'}`}>{s.chase.danger > 0 ? 'LOSING HIM' : 'RANGE'}</div>
+          <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-gradient-to-r from-emerald-400/70 via-amber-300/70 to-red-500/80">
+            <div className="absolute top-1/2 h-3 w-1 -translate-y-1/2 rounded bg-white shadow-[0_0_6px_white]" style={{ left: `calc(${(s.chase.range * 100).toFixed(1)}% - 2px)` }} />
+          </div>
+          <div className="mt-0.5 flex justify-between text-[8px] tracking-[0.2em] text-white/35"><span>CLOSE</span><span>BOOST</span><span>LOST</span></div>
         </div>
       )}
 

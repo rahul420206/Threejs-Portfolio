@@ -116,7 +116,7 @@ export const FEATURED_PROJECTS: ProjectInfo[] = [
   },
   {
     title: 'PERIHELION (the game on this site)',
-    description: 'A full 3D space shooter built from scratch in Three.js: HDR bloom pipeline, procedural ships and planets, a roguelite route system with jump gates, a boss with phases, gamepad and touch support. No model, image or audio files.',
+    description: 'A voiced 3D space-pursuit game built from scratch in Three.js: chase a traitor across three star systems on procedural routes, with cutscenes, recorded voice-overs, talking hologram portraits, NASA spacecraft models, an HDR bloom pipeline, and gamepad and touch support.',
     tags: ['Three.js', 'WebGL', 'TypeScript', 'Web Audio'],
     icon: 'gamepad',
     accent: 'text-fuchsia-400',

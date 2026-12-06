@@ -27,58 +27,47 @@ Asteroids are lit by the page: when a rock drifts near violet headings or accent
 
 Once in a while (every few minutes) a comet streaks across the sky the way films show it: a white-hot head with an anamorphic flare and a long, straight, tapered tail fading through blue to violet, falling on a diagonal. Add `?comet` to the URL to see one right away.
 
-### 🎮 PERIHELION: LAST LIGHT — a free-flight space combat game inside the portfolio
+### 🎮 PERIHELION: LAST LIGHT — a voiced space-pursuit game inside the portfolio
 
 Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the camera and the stars stretch into lightspeed. While the game loads you rush through deep space: dense star streaks and dust tear past, with faint nebula colour sweeping by at the edges of the frame and nothing blocking the view ahead. You drop out beside the Perihelion Relay. Coming back runs the trip in reverse.
 
-**The story (original):** the Relay is the only link between the outer colonies and the rest of humanity, and Warlord Kael Voss of the Obsidian Armada wants it dark. You're Nova, the last pilot on station, with your wingman Juno and Commander Hale on the radio. Short, skippable **cutscenes** (letterboxed, with dialogue) introduce each act, and you **hyperspace-jump between three places**, shown on a galaxy route: the **Perihelion Relay**, the burning **Cinder Expanse** nebula and the **Kepler Belt** asteroid field. Five acts:
+**The story (original):** the Lattice Key opens every colony's shields and jump gates. Tonight the relay's own test pilot, **Dax Corren**, steals it and runs to sell it to Warlord **Kael Voss**. You're Nova, with your wingman **Juno Reyes** and **Commander Hale** on the radio. Three acts, each a pursuit, with a hyperspace jump between them (shown on a galaxy route):
 
-1. **Scramble** (Relay): chase down raiders fleeing to the sensor buoys.
-2. **Hold the line** (Relay): stop three escorted bombers before their torpedoes hit the relay (you can shoot torpedoes down).
-3. **Dread Sovereign** (Cinder Expanse): jump to the Armada's staging area. Destroy the dreadnought's shield generators under flak while its hangar launches fighters. Voss jams your radar, then bails out and jumps away.
-4. **The chase** (Kepler Belt): a straight trench run down a rock canyon (the Death Star trench / Star Fox / Rogue Squadron idea, not circling round). Forward speed is automatic; you slide across the lane to line up on Voss and weave round rocks and the mines he drops. Hitting a rock slows you and he pulls away; **boost** to close the gap, and if he gets too far ahead for too long he escapes. Wear him down and two Black Talon aces join him; break him and he jumps for the relay.
-5. **Last light** (Relay): the dreadnought jumps in to ram the relay. Blow both reactor cores before the timer runs out, then finish Voss in a duel.
+1. **The traitor** (Perihelion Relay): Dax bolts in a stolen prototype down the relay's asteroid lane, and raiders drop in to escort him. Bring him down. With his last breath he fires the key off in a courier pod that jumps away.
+2. **The courier** (Cinder Expanse): a gunship tows the pod through a burning nebula and past a dreadnought whose guns open up as you go by. Destroy it, and watch Voss himself swoop in, snatch the key and jump.
+3. **The trench** (Kepler Belt): run Voss down an old mining trench while he drops mines and two Black Talon aces join him. Finish him and bring the key home.
 
-**How it plays**
-- **Free flight anywhere** in a 3D combat zone (station, asteroid belt, dreadnought, planet), not a fixed path. Arcade flight model: slower is tighter, boost trades turning for speed, a little drift in hard turns.
-- **Mouse aim** (as in War Thunder's arcade mode and many modern space shooters): click the game to capture the mouse, then just look where you want to go. The ship turns and banks to follow the centre crosshair, the horizon stays level, and the guns converge on what you're looking at. Esc releases the mouse and pauses. Without capture, the mouse still works as a virtual stick, and gamepad and touch are unchanged.
-- **Engine trails** on every ship: ion trails in each side's colour (cyan for you, green for Juno, orange for raiders, magenta for Voss), so you can follow a fight at a glance.
-- **Real spacecraft:** the Perihelion Relay is NASA's model of the International Space Station, with a Space Shuttle and the Hubble Space Telescope parked nearby and an old Voyager probe drifting at the mouth of the Kepler Belt trench.
-- **You do the chasing:** most enemies break away from you on curving paths and jink when you're on their tail; only one at a time (two on Ace) gets to come after you, and it gives up if it sits behind you too long. Your ship out-turns them.
-- **Camera that helps:** the chase cam leans toward nearby targets, and holding **C** (or toggling **V**) switches to a target view that keeps both your ship and the enemy in frame.
-- **No hold-to-win:** lasers overheat (fire in bursts), aces pop flares against your missiles, and enemy missiles force you to use your own flares or break hard.
-- **Hangar:** at the relay, when it's quiet, press **H** to swap between the Striker (interceptor), the Challenger (heavy fighter) and the Phantom (strike craft). Also on the title screen.
-- **Lock-on missiles**, a **lead pip** that shows where to aim, target cycling, a **radar** (with up/down contacts), off-screen markers, and a **full map** (M).
-- **Visible damage:** ships smoke, catch fire, char and spark as they take hits (yours too); fighters go down in a spinning death spiral before they explode; the dreadnought breaks apart in a chain of explosions.
-- **Repairs:** fly slowly near the relay and its drones patch your hull and reload missiles.
-- **Combat zone:** each place is a bounded arena (the planet is a distant backdrop); fly past the edge and the autopilot swings you back in a smooth arc.
-- **Checkpoints** at each act (Continue from the title screen), Cadet/Pilot/Ace difficulty, rank, a local leaderboard, and 12 optional skill crystals hidden around the zone.
-- **Controls:** mouse/keyboard, gamepad and touch (virtual stick + buttons).
+**How it plays** (the pursuit model from Star Fox's on-rails levels, the Star Wars trench run and Ace Combat's chase missions):
+- **The enemy is always ahead of you.** Nothing ever comes up behind you, so you never have to turn round or look back. Escorts fly between you and the target and shoot back over their shoulders.
+- **A route with gentle bends only:** each act's route meanders but never makes a sharp turn (no 90-degree corners). Forward speed is automatic; you slide around the lane to line up shots and dodge. Guide lights down the edges of the lane show the way and your speed.
+- **Keep him in sight:** the target cruises a little faster than you, so he slowly pulls away. **Boost** to close the gap; every rock you hit slows you down. The **range meter** under the target shows how close you are; stay at the far end too long and he escapes.
+- **Asteroids and mines** in the lane: shoot them or fly round them. Four **skill crystals** per act float in the lane; fly through them to refill your shield and missiles.
+- **Voiced cutscenes and radio:** every line is spoken. Characters tell you what just happened and what to do next. Cutscene lines play clean; in flight they come through a cockpit radio filter with a squelch click. Each character has a **talking hologram portrait** whose mouth moves with their voice.
+- **Hangar:** pick the Striker (interceptor), Challenger (heavy fighter) or Phantom (fastest boost) from the title screen.
+- **Lock-on missiles**, a **lead pip**, gentle aim assist, visible damage (smoke, fire, sparks, death spirals), checkpoints at each act, Cadet/Pilot/Ace difficulty, rank and a local leaderboard.
 
 | | Desktop | Gamepad | Touch |
 |---|---|---|---|
-| Steer | Mouse aim after clicking the game (or virtual stick / arrows) | Left stick | Left thumb drag |
+| Move across the lane | Mouse after clicking the game, or arrows / WASD | Left stick | Left thumb drag |
 | Lasers | Hold click | RT | FIRE |
 | Missile (lock first) | Right-click or E | A | MSL |
-| Throttle | W / S | Right stick | auto |
-| Roll | A / D | LB / RB | |
 | Boost | Shift | LT | BOOST |
 | Flares | F | B | FLARE |
 | Evasive roll | Space | Y | |
 | Next target | T or middle-click | X | TGT |
-| Target view | Hold C (V toggles) | R3 | VIEW |
-| Hangar (at the relay) | H | | prompt |
+| Skip a cutscene | Space or click | | Tap |
 | Map / pause | M / Esc (Esc also releases the mouse) | Back / Start | buttons |
 
 **Assets:**
 - Starfighters from Quaternius' *Ultimate Spaceships* pack and sound effects from Kenney's *Sci-fi Sounds* and *Impact Sounds*, all **CC0** (public domain). Models in `public/models` (OBJ + 1024px textures), sounds in `public/sounds` (AAC).
+- **Voices** were generated with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), an open-source text-to-speech model under the Apache 2.0 licence: free, no account, no API. The 44 lines are in `public/voice` (AAC, about 1 MB). To change a line, edit `components/game/engine/story.ts` and regenerate the files with [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) using the voice listed in `VOICE_CAST`. A line without a recording still shows as a subtitle.
 - The ISS, Space Shuttle, Hubble and Voyager are from [NASA's 3D Resources](https://science.nasa.gov/3d-resources/) (free to use; NASA doesn't endorse this project). They're Draco-compressed glTF in `public/models/nasa`, decoded with the Draco decoder in `public/draco`.
 - The asteroid smash uses *Rock Breaking* by the Blender Foundation and booms from *Boom Pack 1* by dklon, both [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) from OpenGameArt; attribution is in `public/sounds/CREDITS.txt`.
-- The dreadnought, planet, nebula, rocks and effects are generated in code. Everything loads only when someone opens the game.
+- The character portraits, dreadnought, planet, nebula, rocks and effects are drawn in code. Everything loads only when someone opens the game.
 
-**Under the hood:** own Three.js renderer with an HDR pipeline (bloom, lens flare, motion blur, colour grade, ACES); shaders compile in parallel while the page is in hyperspace; steering-behaviour AI (pursuit with lead, break-offs, jinking, obstacle avoidance); per-frame HUD (radar, brackets, lead pip) drawn on a 2D canvas so React only re-renders a few times a second; dynamic resolution on slow GPUs.
+**Under the hood:** own Three.js renderer with an HDR pipeline (bloom, lens flare, motion blur, colour grade, ACES); shaders compile in parallel while the page is in hyperspace; endless procedural pursuit routes (smooth heading and climb waves, with straight stretches for set pieces) whose rocks and lights recycle as you fly; voice-overs through a Web Audio radio chain with an analyser driving the lip sync; per-frame HUD (radar, brackets, lead pip) drawn on a 2D canvas so React only re-renders a few times a second; dynamic resolution on slow GPUs.
 
-Code: `components/game/engine/Game.ts` (engine, AI, mouse aim, the trench run, cutscenes, locations), `ships.ts` (models + flyable ships), `props.ts` (NASA spacecraft), `station.ts`, `story.ts` (script, dialogue, locations), `fx.ts` (particles, bolts, engine trails), `GameOverlay.tsx` (HUD, cutscene letterbox, hangar, galaxy route).
+Code: `components/game/engine/Game.ts` (engine, pursuits, cutscenes, locations), `chase.ts` (pursuit routes), `voice.ts` (voice-over playback), `story.ts` (script, cast, voices), `ships.ts` (models + flyable ships), `props.ts` (NASA spacecraft), `fx.ts` (particles, bolts, engine trails), `GameOverlay.tsx` (HUD, cutscene letterbox, hangar, galaxy route), `Portrait.tsx` (hologram portraits).
 
 ### ⚡ Hyperspace navigation
 

@@ -1,7 +1,7 @@
 import type { Difficulty, LeaderEntry } from './upgrades';
 
 export type Phase = 'title' | 'playing' | 'paused' | 'map' | 'cutscene' | 'hangar' | 'failed' | 'victory';
-export type Speaker = 'HALE' | 'JUNO' | 'VOSS';
+export type Speaker = 'HALE' | 'JUNO' | 'DAX' | 'VOSS';
 
 export interface Banner { id: number; title: string; sub?: string; tone: 'info' | 'warn' | 'good' }
 export interface Comms { id: number; speaker: Speaker; text: string }
@@ -59,6 +59,7 @@ export interface Snapshot {
   shipId: string;
   padlock: boolean;
   mouseAim: boolean; // pointer locked: the ship flies where you look
+  chase: { range: number; danger: number } | null; // how far ahead the target is (0 close, 1 nearly lost)
 }
 
 export class Store<T extends object> {
