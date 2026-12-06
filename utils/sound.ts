@@ -117,8 +117,33 @@ const SAMPLE_FILES = {
   impact: ['impactMetal_000', 'impactMetal_001'],
   shield: ['forceField_000'],
   thruster: ['thrusterFire_000'],
+  rockHit: ['impactMining_000', 'impactMining_001', 'impactMining_002', 'impactMining_003'],
+  thud: ['impactPunch_heavy_000', 'impactPunch_heavy_001'],
+  pebble: ['footstep_concrete_000', 'footstep_concrete_002'],
 } as const;
+// Optional override: put your own public/sounds/asteroid-break.mp3 (e.g. from Pixabay) and it's used for shattered asteroids
+const CUSTOM_ROCK = 'asteroid-break.mp3';
+let customRock: AudioBuffer | null = null;
 export type SampleName = keyof typeof SAMPLE_FILES;
+
+// A small generated room reverb, so effects ring out and fade instead of stopping dead
+let reverb: ConvolverNode | null = null;
+const getReverb = (ac: AudioContext) => {
+  if (reverb || !master) return reverb;
+  const len = Math.floor(ac.sampleRate * 2.2);
+  const ir = ac.createBuffer(2, len, ac.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+  }
+  reverb = ac.createConvolver();
+  reverb.buffer = ir;
+  const wet = ac.createGain();
+  wet.gain.value = 0.55;
+  reverb.connect(wet);
+  wet.connect(master);
+  return reverb;
+};
 const buffers: Partial<Record<SampleName, AudioBuffer[]>> = {};
 let samplesRequested = false;
 
@@ -136,6 +161,11 @@ export const loadSamples = () => {
         .catch(() => { /* keep the synth fallback */ });
     });
   });
+  fetch(`/sounds/${CUSTOM_ROCK}`)
+    .then(r => (r.ok && (r.headers.get('content-type') || '').includes('audio') ? r.arrayBuffer() : Promise.reject(new Error('none'))))
+    .then(data => ac.decodeAudioData(data))
+    .then(buf => { customRock = buf; })
+    .catch(() => { /* no custom sound: use the layered one */ });
 };
 if (typeof window !== 'undefined') {
   const kick = () => { loadSamples(); window.removeEventListener('pointerdown', kick); window.removeEventListener('keydown', kick); };
@@ -144,15 +174,15 @@ if (typeof window !== 'undefined') {
 }
 
 /** Plays a recorded effect (random variant, slight pitch variation). Returns false if it isn't loaded. */
-export const playSample = (name: SampleName, opts: { volume?: number; rate?: number; jitter?: number; duration?: number; delay?: number } = {}) => {
+export const playSample = (name: SampleName, opts: { volume?: number; rate?: number; jitter?: number; duration?: number; delay?: number; reverb?: number; buffer?: AudioBuffer } = {}) => {
   const ac = getCtx();
   const list = buffers[name];
-  if (!ac || !master || !list?.length) return false;
+  if (!ac || !master || (!list?.length && !opts.buffer)) return false;
   if (muted) return true;
   const { volume = 0.5, rate = 1, jitter = 0.06, duration, delay = 0 } = opts;
   const t = ac.currentTime + delay;
   const src = ac.createBufferSource();
-  src.buffer = list[Math.floor(Math.random() * list.length)];
+  src.buffer = opts.buffer ?? list![Math.floor(Math.random() * list!.length)];
   src.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * jitter);
   const g = ac.createGain();
   g.gain.setValueAtTime(volume, t);
@@ -162,8 +192,22 @@ export const playSample = (name: SampleName, opts: { volume?: number; rate?: num
   }
   src.connect(g);
   g.connect(master);
+  if (opts.reverb) {
+    const rv = getReverb(ac);
+    if (rv) { const send = ac.createGain(); send.gain.value = opts.reverb; g.connect(send); send.connect(rv); }
+  }
   src.start(t);
   if (duration) src.stop(t + duration + 0.05);
+  return true;
+};
+
+// Shattering an asteroid: a heavy thud and a rock crack, debris trickling after, all ringing out softly
+const rockBreak = (size = 2) => {
+  if (customRock) { playSample('rockHit', { buffer: customRock, volume: 0.75, jitter: 0.04, reverb: 0.25 }); return true; }
+  if (!playSample('thud', { volume: 0.4 + size * 0.06, rate: 0.78 - size * 0.05, jitter: 0.05, reverb: 0.35 })) return false;
+  playSample('rockHit', { volume: 0.32, rate: 0.85, jitter: 0.08, delay: 0.015, reverb: 0.4 });
+  playSample('boom', { volume: 0.1 + size * 0.03, rate: 0.75, jitter: 0.05, duration: 1.4, reverb: 0.3 });
+  for (let i = 0; i < 6; i++) playSample('pebble', { volume: 0.08 + Math.random() * 0.08, rate: 0.7 + Math.random() * 0.6, jitter: 0, delay: 0.12 + i * 0.07 + Math.random() * 0.08, reverb: 0.5 });
   return true;
 };
 
@@ -171,6 +215,11 @@ export const sfx = {
   hover: () => tone('sine', 400, 600, 0.1, 0.05),
   click: () => tone('triangle', 300, 100, 0.15, 0.1),
   laser: () => tone('square', 1400 + Math.random() * 200, 140, 0.12, 0.05),
+  rockBreak: (size = 2) => {
+    if (rockBreak(size)) return;
+    noise(0.5 + size * 0.15, 0.18, 900 + size * 200);
+    tone('sine', 110 - size * 15, 32, 0.5 + size * 0.1, 0.22);
+  },
   // size: 1 (small) .. 3 (big) — bigger rocks boom lower and longer
   explosion: (size = 2) => {
     if (playSample('crunch', { volume: 0.5 + size * 0.08, rate: 1.15 - size * 0.1 })) {

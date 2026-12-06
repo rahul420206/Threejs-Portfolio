@@ -5,7 +5,8 @@ import { useGame, ALL_SKILLS } from './GameContext';
 import { Game } from './engine/Game';
 import { MapBlip, Snapshot } from './engine/store';
 import { DIFFICULTY, Difficulty } from './engine/upgrades';
-import { ACTS, PREMISE, SPEAKERS } from './engine/story';
+import { ACTS, PREMISE, SPEAKERS, LOCATION_INFO } from './engine/story';
+import { PLAYER_SHIPS } from './engine/ships';
 import { gsfx } from './engine/audio';
 import { PERSONAL_INFO } from '../../constants';
 import { isMuted, setMuted } from '../../utils/sound';
@@ -26,6 +27,103 @@ const Meter = ({ label, value, color, warn }: { label: string; value: number; co
   </div>
 );
 
+// ---------------------------------------------------------------------------
+// Galaxy route: the three places of the campaign and the path between them
+// ---------------------------------------------------------------------------
+const NODES = [
+  { name: LOCATION_INFO.relay.name, x: 18, y: 70, color: '#67e8f9' },
+  { name: LOCATION_INFO.cinder.name, x: 82, y: 32, color: '#fb923c' },
+  { name: LOCATION_INFO.belt.name, x: 30, y: 22, color: '#a8a29e' },
+];
+const GalaxyRoute = ({ current, from, to, compact }: { current: string; from?: string; to?: string; compact?: boolean }) => {
+  const at = (n: string) => NODES.find(x => x.name === n);
+  const a = from ? at(from) : undefined, b = to ? at(to) : undefined;
+  return (
+    <div className={`rounded-xl border border-white/10 bg-black/60 backdrop-blur-md ${compact ? 'p-2' : 'p-3'}`}>
+      <div className="font-mono text-[9px] tracking-[0.3em] text-white/50 mb-1">{from && to ? 'HYPERSPACE JUMP' : 'GALAXY ROUTE'}</div>
+      <svg viewBox="0 0 100 90" className={compact ? 'w-48 h-40' : 'w-64 h-52'}>
+        {[...Array(40)].map((_, i) => <circle key={i} cx={(i * 37) % 100} cy={(i * 53) % 90} r={0.35} fill="rgba(255,255,255,0.35)" />)}
+        <path d={`M${NODES[0].x} ${NODES[0].y} Q 55 70 ${NODES[1].x} ${NODES[1].y} Q 55 10 ${NODES[2].x} ${NODES[2].y} Q 10 45 ${NODES[0].x} ${NODES[0].y}`} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="0.6" strokeDasharray="1.5 1.5" />
+        {a && b && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#facc15" strokeWidth="0.9" strokeDasharray="3 2"><animate attributeName="stroke-dashoffset" from="10" to="0" dur="0.6s" repeatCount="indefinite" /></line>}
+        {NODES.map(n => (
+          <g key={n.name}>
+            <circle cx={n.x} cy={n.y} r={n.name === current || n.name === to ? 3.4 : 2.4} fill={n.color} opacity={n.name === current || n.name === to ? 1 : 0.55} />
+            {(n.name === to) && <circle cx={n.x} cy={n.y} r="5" fill="none" stroke={n.color} strokeWidth="0.5"><animate attributeName="r" from="3" to="8" dur="1.2s" repeatCount="indefinite" /><animate attributeName="opacity" from="1" to="0" dur="1.2s" repeatCount="indefinite" /></circle>}
+            <text x={n.x} y={n.y + 8} fill="#e5e7eb" fontSize="4" textAnchor="middle" fontFamily="monospace">{n.name.toUpperCase()}</text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Cutscene: letterbox, the line being spoken, skip
+// ---------------------------------------------------------------------------
+const Cinema = ({ game, s }: { game: Game; s: Snapshot }) => {
+  const c = s.cutscene;
+  const sp = c?.speaker ? SPEAKERS[c.speaker] : null;
+  return (
+    <motion.div key="cinema" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 pointer-events-auto cursor-pointer" onClick={() => game.skipCutscene()} data-game-ui>
+      <motion.div initial={{ height: 0 }} animate={{ height: '11vh' }} className="absolute top-0 inset-x-0 bg-black" />
+      <motion.div initial={{ height: 0 }} animate={{ height: '15vh' }} className="absolute bottom-0 inset-x-0 bg-black flex items-center justify-center px-6">
+        <AnimatePresence mode="wait">
+          {c?.text && sp && (
+            <motion.div key={c.text} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="max-w-3xl text-center">
+              <div className="font-mono text-[10px] md:text-xs tracking-[0.3em]" style={{ color: sp.color }}>{sp.name.toUpperCase()}</div>
+              <div className="mt-1 text-sm md:text-lg text-gray-100">{c.text}</div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+      <div className="absolute top-[11vh] left-4 md:left-8 mt-3 font-mono text-[10px] tracking-[0.35em] text-white/60">{s.location.toUpperCase()}</div>
+      {s.route && <div className="absolute top-[11vh] right-4 md:right-8 mt-3"><GalaxyRoute current={s.route.from} from={s.route.from} to={s.route.to} compact /></div>}
+      <button onClick={e => { e.stopPropagation(); game.skipCutscene(); }} className="absolute bottom-[15vh] right-4 md:right-8 mb-3 font-mono text-[10px] tracking-[0.3em] text-white/60 hover:text-white">SKIP ▸ {s.touch ? 'TAP' : 'SPACE'}</button>
+    </motion.div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Hangar: pick your ship
+// ---------------------------------------------------------------------------
+const Hangar = ({ game, s, onClose }: { game: Game; s: Snapshot; onClose: () => void }) => (
+  <motion.div key="hangar" data-hangar-open initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 pointer-events-auto overflow-y-auto" data-game-ui>
+    <div className="w-full max-w-4xl">
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="font-mono text-[10px] tracking-[0.35em] text-cyan-300/80">PERIHELION RELAY · HANGAR BAY</p>
+          <h2 className="mt-1 text-2xl md:text-4xl font-bold text-white">Choose your ship</h2>
+        </div>
+        <button onClick={onClose} className="flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-2 font-mono text-xs text-gray-200 hover:border-white/50"><X size={14} /> DONE</button>
+      </div>
+      <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {PLAYER_SHIPS.map(sh => {
+          const on = s.shipId === sh.id;
+          return (
+            <button key={sh.id} onClick={() => game.selectShip(sh.id)} className={`text-left rounded-2xl border p-4 transition-all ${on ? 'border-cyan-300/70 bg-cyan-400/10 shadow-[0_0_30px_rgba(34,211,238,0.25)]' : 'border-white/10 bg-[#0b0b16]/90 hover:border-white/30'}`}>
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] tracking-[0.3em] text-gray-400">{sh.role.toUpperCase()}</span>
+                {on && <span className="font-mono text-[10px] tracking-[0.2em] text-cyan-300">SELECTED</span>}
+              </div>
+              <div className="mt-2 text-xl font-bold text-white">{sh.name}</div>
+              <div className="mt-1 text-xs text-gray-400 min-h-[2.5rem]">{sh.blurb}</div>
+              <div className="mt-3 space-y-1.5">
+                {(['speed', 'agility', 'armor', 'firepower'] as const).map(k => (
+                  <div key={k} className="flex items-center gap-2 font-mono text-[10px] text-gray-400">
+                    <span className="w-16 uppercase tracking-widest">{k}</span>
+                    <div className="flex gap-1">{[1, 2, 3, 4, 5].map(i => <span key={i} className={`h-1.5 w-5 -skew-x-12 ${i <= sh.stats[k] ? 'bg-cyan-300' : 'bg-white/10'}`} />)}</div>
+                  </div>
+                ))}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-4 font-mono text-[10px] text-gray-500">You can swap ships any time you're at the relay and the area is clear.</p>
+    </div>
+  </motion.div>
+);
+
 const RANK_COLOR: Record<string, string> = { S: '#facc15', A: '#67e8f9', B: '#a78bfa', C: '#94a3b8', D: '#64748b' };
 
 // ---------------------------------------------------------------------------
@@ -33,6 +131,9 @@ const RANK_COLOR: Record<string, string> = { S: '#facc15', A: '#67e8f9', B: '#a7
 // ---------------------------------------------------------------------------
 const Title = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => void }) => {
   const best = s.board[0];
+  const [hangar, setHangar] = useState(false);
+  const ship = PLAYER_SHIPS.find(x => x.id === s.shipId);
+  if (hangar) return <Hangar game={game} s={s} onClose={() => setHangar(false)} />;
   return (
     <motion.div
       key="title"
@@ -77,6 +178,9 @@ const Title = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => voi
               CONTINUE · {ACTS[s.checkpoint - 1]?.title.split(' · ')[0]} <ArrowRight size={14} />
             </button>
           )}
+          <button onClick={() => setHangar(true)} className="flex items-center gap-2 rounded-full border border-white/15 bg-black/40 px-5 py-3.5 font-mono text-xs tracking-[0.2em] text-gray-200 hover:border-white/40">
+            HANGAR · {ship?.name.toUpperCase()}
+          </button>
           <button onClick={onExit} className="font-mono text-xs tracking-[0.2em] text-gray-400 hover:text-white transition-colors px-2">BACK TO PORTFOLIO</button>
           {best && <span className="flex items-center gap-1.5 font-mono text-xs text-yellow-300/90"><Trophy size={14} /> BEST {best.score.toLocaleString()} · RANK {best.rank}</span>}
         </div>
@@ -87,7 +191,7 @@ const Title = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => voi
           ) : s.pad ? (
             <><span className="flex items-center gap-1.5"><Gamepad2 size={13} /> Controller</span><span><Kbd>L-STICK</Kbd> fly</span><span><Kbd>LB/RB</Kbd> roll</span><span><Kbd>RT</Kbd> fire</span><span><Kbd>LT</Kbd> boost</span><span><Kbd>A</Kbd> missile</span><span><Kbd>B</Kbd> flares</span><span><Kbd>X</Kbd> target</span><span><Kbd>R-STICK</Kbd> throttle</span></>
           ) : (
-            <><span><Kbd>MOUSE</Kbd> steer</span><span><Kbd>CLICK</Kbd> lasers</span><span><Kbd>RIGHT-CLICK</Kbd>/<Kbd>E</Kbd> missile</span><span><Kbd>W</Kbd>/<Kbd>S</Kbd> throttle</span><span><Kbd>A</Kbd>/<Kbd>D</Kbd> roll</span><span><Kbd>SHIFT</Kbd> boost</span><span><Kbd>F</Kbd> flares</span><span><Kbd>SPACE</Kbd> evasive roll</span><span><Kbd>T</Kbd> target</span><span><Kbd>M</Kbd> map</span></>
+            <><span><Kbd>MOUSE</Kbd> steer</span><span><Kbd>CLICK</Kbd> lasers</span><span><Kbd>RIGHT-CLICK</Kbd>/<Kbd>E</Kbd> missile</span><span><Kbd>W</Kbd>/<Kbd>S</Kbd> throttle</span><span><Kbd>A</Kbd>/<Kbd>D</Kbd> roll</span><span><Kbd>SHIFT</Kbd> boost</span><span><Kbd>F</Kbd> flares</span><span><Kbd>SPACE</Kbd> evasive roll</span><span><Kbd>T</Kbd> target</span><span><Kbd>C</Kbd> hold for target view</span><span><Kbd>M</Kbd> map</span></>
           )}
         </div>
         <p className="mt-4 font-mono text-[10px] tracking-wider text-white/35">Starfighters: Quaternius "Ultimate Spaceships" (CC0). Sound effects: Kenney (CC0). Everything else is generated in code.</p>
@@ -109,7 +213,7 @@ const MapView = ({ s, game }: { s: Snapshot; game: Game }) => {
     <motion.div key="map" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 flex items-center justify-center bg-black/70 backdrop-blur-sm pointer-events-auto p-3" data-game-ui>
       <div className="w-full max-w-[min(92vw,80vh)]">
         <div className="mb-2 flex items-center justify-between font-mono text-xs text-gray-300">
-          <span className="tracking-[0.3em]">COMBAT ZONE · {s.actTitle}</span>
+          <span className="tracking-[0.3em]">{s.location.toUpperCase()} · {s.actTitle}</span>
           <button onClick={() => game.toggleMap()} className="flex items-center gap-1 rounded border border-white/20 px-2 py-1 hover:border-white/50"><X size={12} /> CLOSE <Kbd>M</Kbd></button>
         </div>
         <div className="relative aspect-square w-full rounded-2xl border border-cyan-300/20 bg-[#050a14]/90 overflow-hidden">
@@ -132,6 +236,7 @@ const MapView = ({ s, game }: { s: Snapshot; game: Game }) => {
           </svg>
           {s.jammed && <div className="absolute inset-0 flex items-center justify-center font-mono text-red-300 bg-black/40">RADAR JAMMED · CONTACTS UNKNOWN</div>}
         </div>
+        <div className="mt-3"><GalaxyRoute current={s.location} /></div>
         <div className="mt-2 flex flex-wrap gap-3 font-mono text-[10px] text-gray-400">
           {([['station', 'Relay'], ['ally', 'Juno'], ['enemy', 'Hostile'], ['voss', 'Voss'], ['capital', 'Dreadnought'], ['crystal', 'Skill crystal'], ['objective', 'Objective']] as const).map(([k, l]) => (
             <span key={k} className="flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: color[k] }} />{l}</span>
@@ -252,6 +357,7 @@ const TouchControls = ({ game }: { game: Game }) => {
         <div className="flex gap-3">
           <button onPointerDown={() => game.dropFlares()} className="h-12 w-12 rounded-full border border-amber-300/50 bg-amber-400/10 text-amber-200 text-[9px] tracking-widest active:bg-amber-400/30">FLARE</button>
           <button onPointerDown={() => game.cycleTarget()} className="h-12 w-12 rounded-full border border-yellow-200/50 bg-yellow-300/10 text-yellow-100 text-[9px] tracking-widest active:bg-yellow-300/30">TGT</button>
+          <button onPointerDown={() => game.togglePadlock()} className="h-12 w-12 rounded-full border border-white/40 bg-white/10 text-white text-[9px] tracking-widest active:bg-white/30">VIEW</button>
         </div>
         <div className="flex gap-3 items-end">
           <button onPointerDown={() => game.setBoost(true)} onPointerUp={() => game.setBoost(false)} onPointerCancel={() => game.setBoost(false)} onPointerLeave={() => game.setBoost(false)} className="h-14 w-14 rounded-full border border-cyan-300/50 bg-cyan-400/10 text-cyan-200 text-[9px] tracking-widest active:bg-cyan-400/30">BOOST</button>
@@ -276,7 +382,7 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
     <motion.div key="flight" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }} className="absolute inset-0 font-mono select-none pointer-events-none">
       {/* Objective */}
       <div className="absolute top-3 left-3 md:top-5 md:left-5 max-w-[62vw] sm:max-w-sm">
-        <div className="text-[10px] tracking-[0.3em] text-cyan-300/80">{s.actTitle}</div>
+        <div className="text-[10px] tracking-[0.3em] text-cyan-300/80">{s.actTitle} <span className="text-white/40">· {s.location.toUpperCase()}</span></div>
         {o && (
           <div className="mt-1.5 rounded-lg border border-white/10 bg-black/45 px-3 py-2 backdrop-blur-sm">
             <div className="flex items-start gap-2 text-[12px] md:text-[13px] leading-snug text-white"><Crosshair size={13} className="mt-0.5 shrink-0 text-yellow-300" />{o.title}</div>
@@ -341,6 +447,11 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
         {s.jammed && <div className="text-xs tracking-[0.3em] text-red-300 animate-pulse">RADAR JAMMED</div>}
         {s.repairing && <div className="text-xs tracking-[0.3em] text-green-300">REPAIR DRONES ACTIVE · HOLD STEADY</div>}
         {s.overheated && <div className="text-xs tracking-[0.3em] text-red-300">LASERS OVERHEATED</div>}
+        {s.hangarPrompt && (
+          <button onClick={() => game.openHangar()} className="pointer-events-auto rounded border border-cyan-300/50 bg-cyan-400/10 px-3 py-1 text-xs tracking-[0.25em] text-cyan-200" data-game-ui>
+            HANGAR · {s.touch ? 'TAP' : 'PRESS H'} TO SWAP SHIPS
+          </button>
+        )}
       </div>
 
       {/* Ship status */}
@@ -360,6 +471,7 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
           <div className="flex gap-1">{Array.from({ length: s.maxFlares }, (_, i) => <span key={i} className={`h-2.5 w-2.5 rounded-full border ${i < s.flares ? 'bg-amber-300 border-amber-200' : 'border-white/20'}`} />)}</div>
         </div>
         {!s.touch && <div className="flex items-center gap-2 text-white/60"><Gauge size={12} /> THROTTLE {Math.round(s.throttle * 100)}% · {s.speed} m/s <Kbd>W</Kbd><Kbd>S</Kbd></div>}
+        {!s.touch && s.target && <div className="text-white/45">HOLD <Kbd>C</Kbd> TARGET VIEW · <Kbd>V</Kbd> {s.padlock ? 'ON' : 'TOGGLE'}</div>}
       </div>
 
       {s.touch && <TouchControls game={game} />}
@@ -402,8 +514,11 @@ const Hud = ({ game, onExit }: { game: Game; onExit: () => void }) => {
       if (e.repeat) return;
       const st = game.store.get();
       if (e.key === 'Escape') {
+        if (st.phase === 'cutscene') return; // the engine skips the cutscene
         if (st.phase === 'playing' || st.phase === 'paused') game.togglePause();
         else if (st.phase === 'map') game.toggleMap();
+        else if (st.phase === 'hangar') game.closeHangar();
+        else if (st.phase === 'title' && document.querySelector('[data-hangar-open]')) return;
         else onExit();
       } else if (e.key === 'Enter' && st.phase === 'title' && !st.arriving) {
         gsfx.ui();
@@ -426,6 +541,8 @@ const Hud = ({ game, onExit }: { game: Game; onExit: () => void }) => {
         {s.phase === 'title' && !s.arriving && <Title game={game} s={s} onExit={onExit} />}
         {(s.phase === 'playing' || s.phase === 'paused') && <Flight game={game} s={s} onExit={onExit} />}
         {s.phase === 'map' && <MapView game={game} s={s} />}
+        {s.phase === 'cutscene' && <Cinema game={game} s={s} />}
+        {s.phase === 'hangar' && <Hangar game={game} s={s} onClose={() => game.closeHangar()} />}
         {s.phase === 'failed' && <Failed game={game} s={s} onExit={onExit} />}
         {s.phase === 'victory' && <Victory game={game} s={s} onExit={onExit} />}
       </AnimatePresence>
@@ -455,7 +572,7 @@ const GameOverlay = () => {
     // The engine (and its ship models) load while the page is in hyperspace; it's revealed once
     // ready and the jump has lasted long enough to feel like one.
     const started = performance.now();
-    const MIN_WARP_MS = 1500;
+    const MIN_WARP_MS = 2700; // long enough to fall through the wormhole
     let timer = 0;
     Game.create(canvas, { skills: ALL_SKILLS, popupLayer: popupRef.current!, overlay })
       .then(g => {

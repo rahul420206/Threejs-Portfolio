@@ -19,7 +19,9 @@ The background uses the same rock generator as the game (`components/game/engine
 
 ### 🎯 Interactive Physics
 
-Click an asteroid (anywhere on the page, even over the text) to shatter it into tumbling fragments with a dust cloud, an impact flash and a recorded explosion. In hyperspace, rocks whip past with the stars. The first rock comes straight out of the centre of deep space at you.
+Click an asteroid (anywhere on the page, even over the text) to shatter it into tumbling fragments with a dust cloud and an impact flash. The sound is layered from CC0 recordings (a heavy rock thud, a rock crack, debris trickling down) through a soft reverb so it rings out naturally. To use your own sound instead (for example one you downloaded from Pixabay), save it as `public/sounds/asteroid-break.mp3`.
+
+Asteroids are lit by the page: violet headings and accents cast a soft violet glow on rocks that drift near them, fading as they move away (white text leaves them as they are). Stars are drawn at infinity, so a rock always covers them. In hyperspace, rocks whip past with the stars. The first rock comes straight out of the centre of deep space at you.
 
 ### ☄️ Comets
 
@@ -27,22 +29,26 @@ Once in a while (every few minutes) a comet streaks across the sky the way films
 
 ### 🎮 PERIHELION: LAST LIGHT — a free-flight space combat game inside the portfolio
 
-Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the camera, the starfield jumps to hyperspace while the game loads, and you drop out of warp beside the Perihelion Relay.
+Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the camera, the stars snap to lightspeed, and you fall through a wormhole (swirling lensed light, an Einstein ring, the light at the end of the tunnel) while the game loads, then drop out beside the Perihelion Relay. Coming back runs the wormhole in reverse.
 
-**The story (original):** the Relay is the only link between the outer colonies and the rest of humanity, and Warlord Kael Voss of the Obsidian Armada wants it dark. You're Nova, the last pilot on station, with your wingman Juno and Commander Hale on the radio. Five acts, each with a clear objective:
+**The story (original):** the Relay is the only link between the outer colonies and the rest of humanity, and Warlord Kael Voss of the Obsidian Armada wants it dark. You're Nova, the last pilot on station, with your wingman Juno and Commander Hale on the radio. Short, skippable **cutscenes** (letterboxed, with dialogue) introduce each act, and you **hyperspace-jump between three places**, shown on a galaxy route: the **Perihelion Relay**, the burning **Cinder Expanse** nebula and the **Kepler Belt** asteroid field. Five acts:
 
-1. **Scramble:** dogfight raiders at the sensor buoys.
-2. **Hold the line:** stop three escorted bombers before their torpedoes hit the relay (you can shoot torpedoes down).
-3. **Dread Sovereign:** a dreadnought drops out of hyperspace. Destroy its shield generators under flak while its hangar launches fighters. Voss jams your radar.
-4. **The chase:** Voss flees into the asteroid belt, dropping mines. Stay on his tail; at half health he turns to fight with two Black Talon aces.
-5. **Last light:** the dreadnought tries to ram the relay. Blow both reactor cores before the timer runs out, then finish Voss in a duel.
+1. **Scramble** (Relay): chase down raiders fleeing to the sensor buoys.
+2. **Hold the line** (Relay): stop three escorted bombers before their torpedoes hit the relay (you can shoot torpedoes down).
+3. **Dread Sovereign** (Cinder Expanse): jump to the Armada's staging area. Destroy the dreadnought's shield generators under flak while its hangar launches fighters. Voss jams your radar, then bails out and jumps away.
+4. **The chase** (Kepler Belt): follow him through the asteroids, dodging his mines and tumbling rocks. Wear him down and he turns to fight with a Black Talon ace, then flees again.
+5. **Last light** (Relay): the dreadnought jumps in to ram the relay. Blow both reactor cores before the timer runs out, then finish Voss in a duel.
 
 **How it plays**
 - **Free flight anywhere** in a 3D combat zone (station, asteroid belt, dreadnought, planet), not a fixed path. Arcade flight model: slower is tighter, boost trades turning for speed, a little drift in hard turns.
-- **No hold-to-win:** lasers overheat (fire in bursts), enemies evade, break off and come back for attack runs, aces pop flares against your missiles, and enemy missiles force you to use your own flares or break hard.
+- **You do the chasing:** most enemies break away from you on curving paths and jink when you're on their tail; only one at a time (two on Ace) gets to come after you, and it gives up if it sits behind you too long. Your ship out-turns them.
+- **Camera that helps:** the chase cam leans toward nearby targets, and holding **C** (or toggling **V**) switches to a target view that keeps both your ship and the enemy in frame.
+- **No hold-to-win:** lasers overheat (fire in bursts), aces pop flares against your missiles, and enemy missiles force you to use your own flares or break hard.
+- **Hangar:** at the relay, when it's quiet, press **H** to swap between the Striker (interceptor), the Challenger (heavy fighter) and the Phantom (strike craft). Also on the title screen.
 - **Lock-on missiles**, a **lead pip** that shows where to aim, target cycling, a **radar** (with up/down contacts), off-screen markers, and a **full map** (M).
 - **Visible damage:** ships smoke, catch fire, char and spark as they take hits (yours too); fighters go down in a spinning death spiral before they explode; the dreadnought breaks apart in a chain of explosions.
 - **Repairs:** fly slowly near the relay and its drones patch your hull and reload missiles.
+- **Combat zone:** each place is a bounded arena (the planet is a distant backdrop); fly past the edge and the autopilot swings you back in a smooth arc.
 - **Checkpoints** at each act (Continue from the title screen), Cadet/Pilot/Ace difficulty, rank, a local leaderboard, and 12 optional skill crystals hidden around the zone.
 - **Controls:** mouse/keyboard, gamepad and touch (virtual stick + buttons).
 
@@ -57,13 +63,15 @@ Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the ca
 | Flares | F | B | FLARE |
 | Evasive roll | Space | Y | |
 | Next target | T or middle-click | X | TGT |
+| Target view | Hold C (V toggles) | R3 | VIEW |
+| Hangar (at the relay) | H | | prompt |
 | Map / pause | M / Esc | Back / Start | buttons |
 
 **Assets:** starfighters from Quaternius' *Ultimate Spaceships* pack and sound effects from Kenney's *Sci-fi Sounds*, both **CC0** (public domain, free for commercial use). Models are in `public/models` (OBJ + 1024px textures), sounds in `public/sounds` (AAC). The station, dreadnought, planet, nebula, rocks and effects are generated in code. Everything loads only when someone opens the game.
 
 **Under the hood:** own Three.js renderer with an HDR pipeline (bloom, lens flare, motion blur, colour grade, ACES); shaders compile in parallel while the page is in hyperspace; steering-behaviour AI (pursuit with lead, break-offs, jinking, obstacle avoidance); per-frame HUD (radar, brackets, lead pip) drawn on a 2D canvas so React only re-renders a few times a second; dynamic resolution on slow GPUs.
 
-Code: `components/game/engine/Game.ts` (engine), `ships.ts` (model loading), `station.ts`, `story.ts` (script and dialogue), `GameOverlay.tsx` (HUD).
+Code: `components/game/engine/Game.ts` (engine, AI, cutscenes, locations), `ships.ts` (models + flyable ships), `station.ts`, `story.ts` (script, dialogue, locations), `GameOverlay.tsx` (HUD, cutscene letterbox, hangar, galaxy route).
 
 ### ⚡ Hyperspace navigation
 

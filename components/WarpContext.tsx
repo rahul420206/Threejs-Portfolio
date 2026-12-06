@@ -8,6 +8,8 @@ export const warpDrive = {
   level: 0, // current speed, 0..1; writing a higher value kicks the drive (arrive at speed)
   travel: 0, // distance flown through the starfield, owned by the starfield
   settle: 0.9, // shortest time (s) to come to rest after disengaging
+  portal: 0, // 1 = open the wormhole (the trip into the game); 0 = close it
+  portalLevel: 0, // smoothed, owned by the wormhole; writing 1 starts it fully open (coming back)
 };
 
 const OUT_MS = 520;
@@ -106,11 +108,13 @@ export const WarpProvider = ({ children }: { children: ReactNode }) => {
 
   const setHyperdrive = useCallback((on: boolean) => { warpDrive.target = on ? 1 : 0; }, []);
 
-  const launchOut = useCallback(() => { animateOut(1100, 1.8); }, [animateOut]);
+  const launchOut = useCallback(() => { warpDrive.portal = 1; animateOut(1100, 1.8); }, [animateOut]);
 
   const landIn = useCallback(() => {
     // Arrive at speed and decelerate back to a calm starfield
     warpDrive.level = Math.max(warpDrive.level, 0.85);
+    warpDrive.portal = 0;
+    warpDrive.portalLevel = 1; // come back out through the wormhole
     warpDrive.settle = 1.5;
     warpDrive.target = 0;
     sfx.warpIn();

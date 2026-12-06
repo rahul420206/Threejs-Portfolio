@@ -1,12 +1,13 @@
 import type { Difficulty, LeaderEntry } from './upgrades';
 
-export type Phase = 'title' | 'playing' | 'paused' | 'map' | 'failed' | 'victory';
+export type Phase = 'title' | 'playing' | 'paused' | 'map' | 'cutscene' | 'hangar' | 'failed' | 'victory';
 export type Speaker = 'HALE' | 'JUNO' | 'VOSS';
 
 export interface Banner { id: number; title: string; sub?: string; tone: 'info' | 'warn' | 'good' }
 export interface Comms { id: number; speaker: Speaker; text: string }
 export interface Objective { title: string; count?: string; progress?: number; timer?: number; bar?: { label: string; value: number; tone: 'good' | 'warn' | 'boss' } }
 export interface MapBlip { x: number; z: number; kind: 'player' | 'enemy' | 'ally' | 'station' | 'capital' | 'objective' | 'crystal' | 'voss' | 'belt'; heading?: number; r?: number; label?: string }
+export interface PlayerShipInfo { id: string; name: string; role: string; blurb: string; stats: { speed: number; agility: number; armor: number; firepower: number } }
 export interface RunResult { score: number; time: number; kills: number; accuracy: number; damage: number; skills: number; rank: string }
 
 // Everything the React HUD needs. The engine patches this snapshot a few times a second;
@@ -51,6 +52,12 @@ export interface Snapshot {
   board: LeaderEntry[];
   boardPlace: number;
   damageTick: number;
+  cutscene: { speaker?: Speaker; text?: string; skippable: boolean } | null;
+  location: string;
+  route: { from: string; to: string } | null; // shown while jumping between locations
+  hangarPrompt: boolean;
+  shipId: string;
+  padlock: boolean;
 }
 
 export class Store<T extends object> {

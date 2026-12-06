@@ -13,16 +13,18 @@ export function disposeLibrary(lib: ShipLibrary) {
 }
 
 // Starfighters from Quaternius' "Ultimate Spaceships" pack (CC0 — public domain, free for any use).
-// Files live in public/models (OBJ + a 1024px texture each). Every model is normalised here so its
+// Files live in public/models (OBJ + a 1024px texture each).
+// Flyable: Striker (interceptor), Challenger (heavy, also Juno's ship), Dispatcher (the Phantom). Every model is normalised here so its
 // nose points down +Z and its length matches the role, then gets engine flames, glows, and a set of
 // surface points where damage (smoke, fire, sparks) can break out.
 
-export type ShipKind = 'player' | 'wingman' | 'raider' | 'fighter' | 'heavy' | 'bomber' | 'ace' | 'voss';
+export type ShipKind = 'player' | 'phantom' | 'wingman' | 'raider' | 'fighter' | 'heavy' | 'bomber' | 'ace' | 'voss';
 
 const hdr = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
 
 export const SHIP_SPECS: Record<ShipKind, { file: string; tex: string; length: number; flame: THREE.Color; edge: THREE.Color; tint?: number }> = {
   player: { file: 'Striker', tex: 'Striker_Blue', length: 9, flame: hdr(1.3, 2.9, 5.2), edge: hdr(1.1, 0.3, 3) },
+  phantom: { file: 'Dispatcher', tex: 'Dispatcher_Purple', length: 10, flame: hdr(3.4, 1.2, 6), edge: hdr(1.6, 0.3, 3.4) },
   wingman: { file: 'Challenger', tex: 'Challenger_Green', length: 9.5, flame: hdr(1.2, 4, 2), edge: hdr(0.3, 1.6, 0.8) },
   raider: { file: 'Bob', tex: 'Bob_Orange', length: 7, flame: hdr(5, 2, 0.6), edge: hdr(2.4, 0.5, 0.1) },
   fighter: { file: 'Insurgent', tex: 'Insurgent_Red', length: 9, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
@@ -31,6 +33,13 @@ export const SHIP_SPECS: Record<ShipKind, { file: string; tex: string; length: n
   ace: { file: 'Zenith', tex: 'Zenith_Red', length: 11, flame: hdr(6, 0.8, 0.8), edge: hdr(3, 0.2, 0.4) },
   voss: { file: 'Executioner', tex: 'Executioner_Blue', length: 14, flame: hdr(6, 0.6, 1.6), edge: hdr(3, 0.1, 1.2), tint: 0x4a4452 },
 };
+
+// What you can fly (swap at the relay's hangar)
+export const PLAYER_SHIPS: { id: string; kind: ShipKind; name: string; role: string; blurb: string; stats: { speed: number; agility: number; armor: number; firepower: number }; mods: { agility: number; hullMul: number; damage: number; heatMul: number; speedMul: number; boostMul: number } }[] = [
+  { id: 'striker', kind: 'player', name: 'Striker', role: 'Interceptor', blurb: 'Balanced and nimble. The relay\u2019s frontline fighter.', stats: { speed: 3, agility: 4, armor: 3, firepower: 3 }, mods: { agility: 1, hullMul: 1, damage: 1, heatMul: 1, speedMul: 1, boostMul: 1 } },
+  { id: 'challenger', kind: 'wingman', name: 'Challenger', role: 'Heavy fighter', blurb: 'Thick armour and heavy cannons. Slower to turn, hits like a truck.', stats: { speed: 2, agility: 2, armor: 5, firepower: 5 }, mods: { agility: 0.82, hullMul: 1.5, damage: 1.6, heatMul: 1.2, speedMul: 0.92, boostMul: 0.9 } },
+  { id: 'phantom', kind: 'phantom', name: 'Phantom', role: 'Strike craft', blurb: 'Fastest boost and coolest-running guns. Paper-thin armour.', stats: { speed: 5, agility: 5, armor: 2, firepower: 3 }, mods: { agility: 1.15, hullMul: 0.75, damage: 0.9, heatMul: 0.7, speedMul: 1.12, boostMul: 1.25 } },
+];
 
 export interface ShipTemplate {
   group: THREE.Group; // mesh + flames + glows, nose down +Z, centred

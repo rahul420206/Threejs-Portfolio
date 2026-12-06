@@ -58,8 +58,8 @@ void main(){
   float pad = hw + uPx * 1.5;
   float along = aCorner.x * len + (aCorner.x * 2.0 - 1.0) * pad;
   vec2 p = ts + dir * along + nrm * aCorner.y * pad;
-  // Real depth (of the head), so asteroids hide the stars behind them
-  gl_Position = vec4(p / (0.5 * uRes) * h.w, h.z, h.w);
+  // Pinned to the far plane: stars are infinitely far away, so every asteroid covers them
+  gl_Position = vec4(p / (0.5 * uRes) * h.w, h.w * 0.99999, h.w);
   vLocal = vec2(along, aCorner.y * pad);
   vLen = len;
   vHw = hw;
@@ -306,6 +306,72 @@ const getRockMaterial = () => {
 };
 const newSeed = () => Math.floor(Math.random() * 1e9);
 
+// Every live rock, so the text-glow lights can find the ones near violet text
+const rockRegistry = new Set<THREE.Mesh>();
+// One shared impact flash: adding/removing lights would make three.js recompile every material
+const impactLight = new THREE.PointLight('#ffb070', 0, 14, 2);
+
+// Light from the page: violet headings and accents cast a glow on asteroids that drift near them
+const TextGlow = () => {
+  const { camera, size } = useThree();
+  const lights = useMemo(() => [0, 1].map(() => new THREE.PointLight('#a78bfa', 0, 9, 1.6)), []);
+  const sources = useRef<DOMRect[]>([]);
+  const tmp = useMemo(() => ({ v: new THREE.Vector3(), dir: new THREE.Vector3() }), []);
+  useEffect(() => {
+    let raf = 0;
+    const scan = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const els = document.querySelectorAll<HTMLElement>('main .text-primary, main [class*="from-primary"], main .bg-primary, nav .text-primary');
+        const out: DOMRect[] = [];
+        els.forEach(el => {
+          const r = el.getBoundingClientRect();
+          if (r.width > 2 && r.bottom > -200 && r.top < window.innerHeight + 200) out.push(r);
+        });
+        sources.current = out;
+      });
+    };
+    scan();
+    const id = window.setInterval(scan, 400);
+    window.addEventListener('scroll', scan, { passive: true });
+    window.addEventListener('resize', scan);
+    return () => { window.clearInterval(id); window.removeEventListener('scroll', scan); window.removeEventListener('resize', scan); cancelAnimationFrame(raf); };
+  }, []);
+
+  useFrame((_, raw) => {
+    const dt = Math.min(raw, 0.05);
+    // Score each rock by how close it is (on screen) to violet text
+    const picks: { rock: THREE.Mesh; glow: number; dx: number; dy: number }[] = [];
+    rockRegistry.forEach(rock => {
+      tmp.v.copy(rock.position).project(camera);
+      if (tmp.v.z > 1) return;
+      const sx = (tmp.v.x + 1) / 2 * size.width, sy = (1 - tmp.v.y) / 2 * size.height;
+      let best = 1e9, bx = 0, by = 0;
+      for (const r of sources.current) {
+        const cx = Math.max(r.left, Math.min(sx, r.right)), cy = Math.max(r.top, Math.min(sy, r.bottom));
+        const d = Math.hypot(sx - cx, sy - cy);
+        if (d < best) { best = d; bx = cx; by = cy; }
+      }
+      const glow = 1 - THREE.MathUtils.smoothstep(best, 30, 260);
+      if (glow > 0) picks.push({ rock, glow, dx: bx - sx, dy: by - sy });
+    });
+    picks.sort((a, b) => b.glow - a.glow);
+    lights.forEach((l, i) => {
+      const p = picks[i];
+      const target = p ? p.glow * 28 : 0;
+      l.intensity += (target - l.intensity) * (1 - Math.exp(-dt * 3)); // fades in and out, never pops
+      if (p) {
+        const r = Math.max(p.rock.scale.x, p.rock.scale.y);
+        // Sit the light on the side of the rock that faces the text, a little towards the camera
+        tmp.dir.set(p.dx, -p.dy, 0).normalize();
+        l.position.copy(p.rock.position).addScaledVector(tmp.dir, r * 1.5);
+        l.position.z += r * 1.1;
+      }
+    });
+  });
+  return <>{lights.map((l, i) => <primitive key={i} object={l} />)}</>;
+};
+
 const isUiTarget = (e: ThreeEvent<MouseEvent | PointerEvent>) =>
   !!(e.nativeEvent.target as HTMLElement | null)?.closest?.('a, button, input, textarea, select, label, [role="button"], nav');
 
@@ -331,13 +397,14 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
   useEffect(() => {
     const m = ref.current;
     if (!m) return;
+    rockRegistry.add(m);
     m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
     if (intro) {
       // Out of the centre of deep space, straight at the camera
       m.position.set((Math.random() - 0.5) * viewport.width * 0.5, (Math.random() - 0.5) * viewport.height * 0.5, -60);
       vel.current.set(0, 0, 10);
       spin.current.set(0.5, 0.5, 0.1);
-      return;
+      return () => { rockRegistry.delete(m); };
     }
     const zDepth = -18 - Math.random() * 10;
     const vFov = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov);
@@ -352,6 +419,7 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
       default: m.position.set((Math.random() - 0.5) * width * 0.8, yb, zDepth); vel.current.set((Math.random() - 0.5) * 1.2, -speed * 0.8, 0);
     }
     limit.current = Math.max(xb, yb) + 8;
+    return () => { rockRegistry.delete(m); };
   }, [intro, viewport, camera]);
 
   useFrame((_, raw) => {
@@ -365,6 +433,7 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
     m.rotation.z += spin.current.z * dt;
     if (Math.abs(m.position.x) > limit.current || Math.abs(m.position.y) > limit.current || m.position.z > 4) {
       gone.current = true;
+      rockRegistry.delete(m);
       onDone();
     }
   });
@@ -374,6 +443,7 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
     e.stopPropagation();
     gone.current = true;
     document.body.style.cursor = '';
+    rockRegistry.delete(ref.current);
     onShatter({ pos: ref.current.position.clone(), vel: vel.current.clone(), scale: s });
     onDone();
   };
@@ -393,7 +463,6 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
 
 const Shatter = ({ burst, onDone }: { burst: Burst; onDone: (id: number) => void }) => {
   const group = useRef<THREE.Group>(null);
-  const light = useRef<THREE.PointLight>(null);
   const age = useRef(0);
   const mat = useMemo(() => { const m = getRockMaterial().clone(); m.transparent = true; return m; }, []);
   const pieces = useMemo(() => Array.from({ length: 7 + Math.floor(Math.random() * 4) }, () => {
@@ -417,7 +486,7 @@ const Shatter = ({ burst, onDone }: { burst: Burst; onDone: (id: number) => void
   }, []);
 
   useEffect(() => {
-    sfx.explosion(Math.min(3, 1 + burst.scale));
+    sfx.rockBreak(Math.min(3, 1 + burst.scale));
     return () => { mat.dispose(); dust.g.dispose(); dust.m.dispose(); pieces.forEach(pc => pc.geo.dispose()); };
   }, [burst, mat, dust, pieces]);
 
@@ -441,7 +510,8 @@ const Shatter = ({ burst, onDone }: { burst: Burst; onDone: (id: number) => void
     dust.vel.forEach((dv, i) => p.setXYZ(i, burst.pos.x + dv.x * drift, burst.pos.y + dv.y * drift, burst.pos.z + dv.z * drift));
     p.needsUpdate = true;
     dust.m.opacity = 0.8 * Math.exp(-a * 1.4);
-    if (light.current) light.current.intensity = 60 * Math.exp(-a * 9);
+    impactLight.position.copy(burst.pos);
+    impactLight.intensity = 60 * Math.exp(-a * 9);
     if (a > 2.9) onDone(burst.id);
   });
 
@@ -451,7 +521,6 @@ const Shatter = ({ burst, onDone }: { burst: Burst; onDone: (id: number) => void
         {pieces.map((pc, i) => <mesh key={i} geometry={pc.geo} material={mat} scale={pc.scale} position={burst.pos} />)}
       </group>
       <points geometry={dust.g} material={dust.m} frustumCulled={false} />
-      <pointLight ref={light} position={burst.pos} color="#ffb070" intensity={60} distance={14} decay={2} />
     </>
   );
 };
@@ -481,7 +550,10 @@ const AsteroidManager = () => {
       <hemisphereLight args={['#7f95ff', '#140b22', 0.22]} />
       {/* Grazing key light: the terminator runs across the rocks and shows off the relief */}
       <directionalLight position={[14, 7, 3]} intensity={3.2} color="#fff1e0" />
-      <directionalLight position={[-10, 3, -9]} intensity={1.8} color="#8b5cf6" />
+      {/* A faint violet rim; most of the violet now comes from the page's own headings */}
+      <directionalLight position={[-10, 3, -9]} intensity={0.55} color="#8b5cf6" />
+      <primitive object={impactLight} />
+      <TextGlow />
       {rocks.map(r => <Rock key={r.id} intro={r.intro} onDone={() => removeRock(r.id)} onShatter={addBurst} />)}
       {bursts.map(b => <Shatter key={b.id} burst={b} onDone={removeBurst} />)}
     </>
@@ -663,6 +735,69 @@ const CometManager = () => {
   return visible ? <Comet key={comet} onDone={() => setVisible(false)} /> : null;
 };
 
+// ==========================================
+// WORMHOLE: the trip into the game. After the jump to lightspeed you're pulled into a tunnel of
+// lensed light (think Interstellar): swirling gas walls, starlight streaming past, an Einstein ring
+// and the light at the end. Coming back out runs it in reverse.
+// ==========================================
+const wormFrag = /* glsl */ `
+uniform float uT, uI, uAspect;
+varying vec2 vP;
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ s += a * vnoise(p); p = p * 2.03 + 1.7; a *= 0.5; } return s; }
+void main(){
+  vec2 p = vP * vec2(uAspect, 1.0);
+  float r = length(p);
+  float ang = atan(p.y, p.x);
+  float z = 0.32 / max(r, 0.015);             // depth down the tunnel
+  float t = uT;
+  // Angle wrapped to 0..1 and every lookup blended with its neighbour one turn away: no seam
+  float w = fract(ang / 6.2831853 + z * 0.045 + t * 0.06);
+  float y = z * 0.9 + t * 2.4;
+  float gas = mix(fbm(vec2(w * 7.0, y * 0.55)), fbm(vec2((w - 1.0) * 7.0, y * 0.55)), w);
+  float fil = pow(mix(fbm(vec2(w * 18.2, y * 0.2) + 4.2), fbm(vec2((w - 1.0) * 18.2, y * 0.2) + 4.2), w), 3.0) * 2.2;
+  float sy = floor(z * 2.0 + t * 5.0);
+  float streak = smoothstep(0.93, 1.0, mix(vnoise(vec2(w * 160.0, sy)), vnoise(vec2((w - 1.0) * 160.0, sy)), w));
+  vec3 blue = vec3(0.22, 0.42, 1.0), violet = vec3(0.62, 0.36, 1.0), gold = vec3(1.0, 0.68, 0.36);
+  vec3 col = mix(blue, violet, smoothstep(0.3, 0.8, gas)) * gas * 1.25 + gold * fil * 0.9;
+  col += vec3(0.85, 0.92, 1.0) * streak * 1.6;
+  col *= smoothstep(0.02, 0.3, r) * (1.0 - smoothstep(1.0, 1.7, r));
+  float core = exp(-r * r * 120.0) * 2.2;
+  float ring = exp(-pow((r - 0.12 - 0.012 * sin(t * 2.7)) / 0.014, 2.0)) * 0.9;
+  col += vec3(1.0, 0.96, 0.9) * core + vec3(0.78, 0.86, 1.0) * ring;
+  float a = uI * (0.55 + 0.4 * smoothstep(0.1, 0.9, r));
+  gl_FragColor = vec4(col * uI, a);
+}`;
+
+const Wormhole = () => {
+  const { size } = useThree();
+  const mesh = useRef<THREE.Mesh>(null);
+  const mat = useMemo(() => new THREE.ShaderMaterial({
+    uniforms: { uT: { value: 0 }, uI: { value: 0 }, uAspect: { value: 1 } },
+    vertexShader: boomVert, fragmentShader: wormFrag,
+    transparent: true, depthTest: false, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  }), []);
+  const quad = useMemo(() => new THREE.PlaneGeometry(2, 2), []);
+  useEffect(() => () => { mat.dispose(); quad.dispose(); }, [mat, quad]);
+  useFrame((_, raw) => {
+    const dt = Math.min(raw, 0.05);
+    // Opens once you're already at lightspeed; closes as you arrive back
+    const target = warpDrive.portal > 0.5 && warpDrive.level > 0.55 ? 1 : 0;
+    const rate = target > warpDrive.portalLevel ? 1.1 : 0.75;
+    warpDrive.portalLevel += (target - warpDrive.portalLevel) * (1 - Math.exp(-rate * dt));
+    if (warpDrive.portalLevel < 0.002 && target === 0) warpDrive.portalLevel = 0;
+    const I = warpDrive.portalLevel;
+    mat.uniforms.uI.value = THREE.MathUtils.smoothstep(I, 0, 1);
+    mat.uniforms.uT.value += dt * (0.4 + I * 1.2);
+    mat.uniforms.uAspect.value = size.width / size.height;
+    if (mesh.current) mesh.current.visible = I > 0.002;
+  });
+  return <mesh ref={mesh} geometry={quad} material={mat} frustumCulled={false} renderOrder={30} visible={false} />;
+};
+
 // Pointer events come from the whole page (the content sits above the canvas), but not during the game
 const EventGate = ({ enabled }: { enabled: boolean }) => {
   const setEvents = useThree(s => s.setEvents);
@@ -694,6 +829,7 @@ const Background3D = () => {
         <color attach="background" args={['#000000']} />
         <EventGate enabled={!active && !launching} />
         <StarField />
+        <Wormhole />
         <CometManager />
         <AsteroidManager />
       </Canvas>

@@ -1,2 +1,4 @@
 Sound effects: "Sci-fi Sounds" by Kenney (https://kenney.nl), CC0 1.0 (public domain).
 Converted from OGG to AAC (.m4a) so every browser can play them.
+Rock impacts (impactMining, impactPunch, footstep_concrete): "Impact Sounds" by Kenney (https://kenney.nl), CC0 1.0.
+Optional: drop your own asteroid-break.mp3 here and the portfolio will use it for shattered asteroids.

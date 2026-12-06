@@ -12,6 +12,15 @@ export const SPEAKERS: Record<Speaker, { name: string; role: string; color: stri
   VOSS: { name: 'Kael Voss', role: 'Obsidian Armada', color: '#fb7185' },
 };
 
+export type LocationId = 'relay' | 'cinder' | 'belt';
+export const LOCATION_INFO: Record<LocationId, { name: string; blurb: string }> = {
+  relay: { name: 'Perihelion Relay', blurb: 'Home. The last link to the outer colonies.' },
+  cinder: { name: 'Cinder Expanse', blurb: 'A burning nebula where the Armada stages its fleet.' },
+  belt: { name: 'Kepler Belt', blurb: 'A crowded asteroid belt. Easy to hide in, easy to die in.' },
+};
+// Where each act takes place, in order: you jump between them
+export const ACT_LOCATION: LocationId[] = ['relay', 'relay', 'cinder', 'belt', 'relay'];
+
 export const ACTS = [
   { title: 'ACT I · SCRAMBLE', objective: 'Destroy the raiders at the sensor buoys' },
   { title: 'ACT II · HOLD THE LINE', objective: 'Stop the bombers before they torpedo the relay' },
@@ -27,6 +36,7 @@ export const LINES: Record<string, Line[]> = {
     ['HALE', 'Nova, Relay Control. Raiders just tripped the sensor buoys. You’re the only bird we’ve got. Get out there.'],
     ['JUNO', 'Juno, on your wing. Steer with the mouse, fire in short bursts: the guns overheat. Hold W to throttle up.'],
   ],
+  act1Spotted: [['HALE', 'There they are, and they\u2019re running! After them, Nova. Don\u2019t let them reach the buoys\u2019 data core.']],
   act1Hint: [['JUNO', 'Lead your target: aim at the little diamond, not the ship. Right-click fires missiles once you’re locked.']],
   act1Wave2: [['HALE', 'More raiders inbound on the buoys!']],
   act1End: [
@@ -44,6 +54,7 @@ export const LINES: Record<string, Line[]> = {
     ['HALE', 'Bombers down. Good work, Nova... Hold on. Massive hyperspace signature.'],
     ['VOSS', 'Brave little relay. Let’s see you stop a dreadnought.'],
   ],
+  act2Jump: [['HALE', 'We traced the bombers\u2019 jump. They came from the Cinder Expanse. Take the fight to them, Nova.']],
   act3Start: [
     ['HALE', 'That’s the Dread Sovereign. Two shield generators on the forward hull power its shields. Knock them out!'],
     ['JUNO', 'Mind the flak turrets, and keep moving. I’ll cover you.'],
@@ -56,7 +67,7 @@ export const LINES: Record<string, Line[]> = {
   act3End: [
     ['HALE', 'Shields are failing! Wait... a single fighter just launched from the hangar. It’s Voss!'],
     ['VOSS', 'Enough. I’ll deal with you myself.'],
-    ['JUNO', 'He’s running for the asteroid belt! Hit the boost and get after him!'],
+    ['JUNO', 'He’s jumping to the Kepler Belt! Plotting a course. We follow him in!'],
   ],
   act4Start: [['JUNO', 'Stay on him! If he gets too far ahead we’ll lose him in the rocks.']],
   act4Taunt: [['VOSS', 'You’ll smear yourself across these rocks, pilot.']],
@@ -67,9 +78,10 @@ export const LINES: Record<string, Line[]> = {
     ['JUNO', 'Two Black Talon aces with him. These ones are good, Nova!'],
   ],
   act4End: [
-    ['VOSS', 'This isn’t over. Sovereign: full ahead. Ram the relay.'],
-    ['HALE', 'The dreadnought is moving. It’s on a collision course with the relay!'],
+    ['VOSS', 'This isn’t over. Sovereign: jump to the relay and ram it.'],
+    ['HALE', 'Nova, the dreadnought just jumped into our space! It’s heading for the relay. Come home, now!'],
   ],
+  act5Arrive: [['HALE', 'There it is. It\u2019s coming straight for us.']],
   act5Start: [
     ['HALE', 'Its shields are down. Hit the two reactor cores amidships. You have two and a half minutes!'],
     ['JUNO', 'I’ll draw off the fighters. Go!'],
