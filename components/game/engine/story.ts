@@ -14,7 +14,8 @@ export const SPEAKERS: Record<Speaker, { name: string; role: string; color: stri
   VOSS: { name: 'Kael Voss', role: 'Obsidian Armada', color: '#fb7185' },
 };
 
-// Kokoro voices used to record each character (see scripts/voices in the README)
+// Each character's Kokoro voice. The lines are performed with Chatterbox (for emotion), cloning these voices
+// (see Assets in the README and public/voice/CREDITS.txt)
 export const VOICE_CAST: Record<Speaker, { voice: string; speed: number; lang: string }> = {
   HALE: { voice: 'bm_george', speed: 1.0, lang: 'en-gb' },
   JUNO: { voice: 'af_heart', speed: 1.05, lang: 'en-us' },
@@ -95,10 +96,10 @@ export const LINES = {
     ['JUNO', 'He’s diving into the old mining trench. Stay on him!'],
   ],
   act3Start: [['HALE', 'Stay with him through the trench. Throttle up, and boost whenever he pulls away.']],
-  act3Mines: [['JUNO', 'Mines! Steer around the red lights!']],
+  act3Mines: [['JUNO', 'Mines ahead! Steer around the red lights!']],
   act3Lose: [['HALE', 'He’s pulling away! Close the distance!']],
   act3Aces: [
-    ['VOSS', 'Talons, form on me. End this.'],
+    ['VOSS', 'Black Talons, form on me. End this.'],
     ['JUNO', 'Two Black Talon aces with him. These ones are good, Nova!'],
   ],
   act3Desperate: [
@@ -111,7 +112,7 @@ export const LINES = {
     ['HALE', 'The key is safe, and so are the colonies. Come home, Nova.'],
   ],
 
-  playerHurt: [['JUNO', 'You’re hit bad, Nova! Ease off and let your shields come back.']],
+  playerHurt: [['JUNO', 'You’re hit bad, Nova! Grab a repair crystal, the green ones!']],
 } satisfies Record<string, Line[]>;
 
 export type LineKey = keyof typeof LINES;

@@ -650,6 +650,7 @@ export class Game {
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.loop);
     this.store.set({ ready: true, totalSkills: this.crystals.length });
+    voice.preload(); // fetch the voice-overs while you're on the title screen, so the opening line is ready
   }
 
   /** Revealed while still in hyperspace; drops out of warp beside the relay */

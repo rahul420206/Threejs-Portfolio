@@ -1,4 +1,8 @@
-Voice-over lines generated with Kokoro-82M (https://huggingface.co/hexgrad/Kokoro-82M), Apache License 2.0,
-run locally with kokoro-onnx (https://github.com/thewh1teagle/kokoro-onnx, MIT).
-Voices: Cmdr. Hale = bm_george, Juno Reyes = af_heart, Dax Corren = am_michael, Kael Voss = am_fenrir.
+Voice-over lines performed with Chatterbox TTS by Resemble AI (https://github.com/resemble-ai/chatterbox), MIT License,
+run locally, with its emotion ("exaggeration") setting raised for urgent and dramatic lines. Each character's voice is
+cloned from a reference recorded with Kokoro-82M (https://huggingface.co/hexgrad/Kokoro-82M, Apache License 2.0) via
+kokoro-onnx (https://github.com/thewh1teagle/kokoro-onnx, MIT): Cmdr. Hale = bm_george, Juno Reyes = af_heart,
+Dax Corren = am_michael, Kael Voss = am_fenrir.
+Chatterbox marks its output with Resemble's inaudible Perth watermark.
+Every line was checked by transcribing it back (faster-whisper) and comparing it with the script.
 Script: components/game/engine/story.ts. File names are <line key>_<index>.m4a.

@@ -1,8 +1,8 @@
 import { getAudio } from '../../../utils/sound';
 import { VOICE_ID } from './story';
 
-// Voice-overs: every line of dialogue is a recorded file in /voice (generated with the Kokoro
-// open-source TTS model). In flight they play through a cockpit radio filter with a squelch click;
+// Voice-overs: every line of dialogue is a recorded file in /voice (performed with the Chatterbox
+// open-source TTS model in voices cloned from Kokoro; see public/voice/CREDITS.txt). In flight they play through a cockpit radio filter with a squelch click;
 // in cutscenes the filter is lighter. level() drives the talking portraits.
 
 const buffers = new Map<string, AudioBuffer>();
