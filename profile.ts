@@ -92,6 +92,11 @@ export const CERTIFICATIONS: { name: string; issuer: string; date: string; url?:
   { name: 'Claude Certified Developer – Foundations', issuer: 'Anthropic', date: 'Nov 2026' },
   { name: 'Claude Certified Associate – Foundations', issuer: 'Anthropic', date: 'Nov 2026' },
   { name: 'Claude Certified Architect – Foundations', issuer: 'Anthropic', date: 'Sep 2026' },
+  { name: 'SQL AI Developer Associate', issuer: 'Microsoft', date: 'Aug 2026' },
+  { name: 'Azure AI Engineer Associate', issuer: 'Microsoft', date: 'Jun 2026' },
+  { name: 'GitHub Foundations', issuer: 'GitHub', date: 'Jun 2026' },
+  { name: 'Azure Fundamentals', issuer: 'Microsoft', date: 'Jun 2026' },
+  { name: 'Azure AI Fundamentals', issuer: 'Microsoft', date: 'Jun 2026' },
 ];
 
 export interface ProjectInfo {

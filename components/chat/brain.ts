@@ -47,6 +47,8 @@ const hasWord = (ws: string[], k: string) =>
 const now = JOBS[0];
 const bullets = (items: string[]) => items.map(i => `• ${i}`).join('\n');
 const list = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+const certIssuers = () => list([...new Set(CERTIFICATIONS.map(c => c.issuer))]);
+const certList = () => bullets(CERTIFICATIONS.map(c => `${c.name} (${c.issuer}, ${c.date})`));
 const allSkills = SKILL_GROUPS.flatMap(g => g.skills.map(s => ({ skill: s, group: g.title })));
 
 // Things people type -> how the profile names them
@@ -105,7 +107,7 @@ const summary = () =>
 const TOPICS: Record<string, { reply: (s: BrainState) => BotReply; more?: (s: BrainState) => BotReply }> = {
   about: {
     reply: () => ({ text: summary(), actions: act('go-experience') }),
-    more: () => ({ text: `A few more things worth knowing:\n${bullets([`${CERTIFICATIONS.length} Anthropic Claude certifications, including Architect – Professional`, 'Ships end to end: product code, CI/CD, infrastructure as code and Marketplace releases', 'Built the 3D space game on this site from scratch, in Three.js'])}`, actions: act('play', 'resume') }),
+    more: () => ({ text: `A few more things worth knowing:\n${bullets([`${CERTIFICATIONS.length} certifications from ${certIssuers()}, including Claude Certified Architect – Professional and Azure AI Engineer Associate`, 'Ships end to end: product code, CI/CD, infrastructure as code and Marketplace releases', 'Built the 3D space game on this site from scratch, in Three.js'])}`, actions: act('play', 'resume') }),
   },
   now: {
     reply: () => ({ text: `${pick(['Right now', 'At the moment', 'Currently'])} Rahul is a ${now.role.split(' ·')[0]} on the Product team at ${now.company} (since ${now.period.split('–')[0].trim()}).\n\nThe main focus is Xtract, an AI document-extraction product (an Outlook add-in and web app) that's live on Microsoft Marketplace. Rahul owns its full stack, CI/CD and releases.`, actions: act('go-experience') }),
@@ -117,14 +119,14 @@ const TOPICS: Record<string, { reply: (s: BrainState) => BotReply; more?: (s: Br
   },
   ai: {
     reply: () => ({ text: `Applied AI is the day job. At Synapx, Rahul builds LLM-generated extraction templates and a hybrid Azure AI Content Understanding + LLM pipeline with confidence scoring, and is building Claude (MCP) connectors that let AI agents run back-office workflows.\n\nOn the side: ${list(FEATURED_PROJECTS.filter(p => p.tags.some(t => /ai|llm|rag|gemini/i.test(t)) && !/xtract/i.test(p.title)).map(p => p.title))}.`, actions: act('go-projects') }),
-    more: () => ({ text: `Rahul also holds ${CERTIFICATIONS.length} Anthropic certifications:\n${bullets(CERTIFICATIONS.map(c => `${c.name} (${c.date})`))}\n\nand did research on fairness-aware influence maximisation in social networks with graph algorithms.`, actions: act('go-experience') }),
+    more: () => ({ text: `Rahul also holds ${CERTIFICATIONS.length} certifications from ${certIssuers()}:\n${certList()}\n\nand did research on fairness-aware influence maximisation in social networks with graph algorithms.`, actions: act('go-experience') }),
   },
   stack: {
     reply: () => ({ text: `Rahul's toolkit, roughly:\n${bullets(SKILL_GROUPS.map(g => `${g.title}: ${g.skills.slice(0, 6).join(', ')}${g.skills.length > 6 ? '…' : ''}`))}`, actions: act('go-skills') }),
     more: () => ({ text: `Day to day at Synapx it's ${list(now.technologies.slice(0, 8))}. The full list is in the Skills section.`, actions: act('go-skills') }),
   },
   certs: {
-    reply: () => ({ text: `Rahul holds ${CERTIFICATIONS.length} Anthropic certifications:\n${bullets(CERTIFICATIONS.map(c => `${c.name} (${c.date})`))}`, actions: act('go-experience') }),
+    reply: () => ({ text: `Rahul holds ${CERTIFICATIONS.length} certifications from ${certIssuers()}:\n${certList()}`, actions: act('go-experience') }),
   },
   experience: {
     reply: () => ({ text: `Here's the path so far:\n${bullets(JOBS.map(j => `${j.role.split(' ·')[0]}, ${j.company} (${j.period})`))}`, actions: act('go-experience') }),
