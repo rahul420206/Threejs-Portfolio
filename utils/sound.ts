@@ -127,17 +127,13 @@ const getCrackle = (ac: AudioContext) => {
   const sr = ac.sampleRate;
   crackleBuf = ac.createBuffer(1, sr * 3, sr);
   const d = crackleBuf.getChannelData(0);
-  const grains = 3 * 650;
+  const grains = 3 * 260;
   for (let g = 0; g < grains; g++) {
     const at = Math.floor(Math.random() * (d.length - sr * 0.01));
     const len = Math.floor(sr * (0.002 + Math.random() * 0.006));
-    const amp = 0.3 + 0.7 * Math.pow(Math.random(), 2);
+    const amp = Math.pow(Math.random(), 2.2);
     for (let i = 0; i < len; i++) d[at + i] += (Math.random() * 2 - 1) * amp * Math.exp(-i / (len * 0.3));
   }
-  let ss = 0;
-  for (let i = 0; i < d.length; i++) ss += d[i] * d[i];
-  const k = 0.3 / Math.sqrt(ss / d.length); // a steady level, whatever the grains came out as
-  for (let i = 0; i < d.length; i++) d[i] *= k;
   return crackleBuf;
 };
 
@@ -155,17 +151,17 @@ export const flyby = () => {
   // Mass: two detuned saws and a sine an octave down, through a lowpass that opens as it nears
   const massLp = ac.createBiquadFilter();
   massLp.type = 'lowpass';
-  massLp.Q.value = 1.6;
-  massLp.frequency.value = 360;
+  massLp.Q.value = 0.9;
+  massLp.frequency.value = 90;
   const mass = ac.createGain();
   mass.gain.value = 0;
   massLp.connect(mass).connect(out);
   const oscs = [['sawtooth', 1], ['sawtooth', 1.007], ['sine', 0.5]].map(([type, mul]) => {
     const o = ac.createOscillator();
     o.type = type as OscillatorType;
-    o.frequency.value = 55 * (mul as number);
+    o.frequency.value = 34 * (mul as number);
     const g = ac.createGain();
-    g.gain.value = type === 'sine' ? 0.45 : 0.4;
+    g.gain.value = type === 'sine' ? 1.0 : 0.35;
     o.connect(g).connect(massLp);
     o.start(t0);
     return { o, mul: mul as number };
@@ -177,8 +173,8 @@ export const flyby = () => {
   grit.loop = true;
   const gritBp = ac.createBiquadFilter();
   gritBp.type = 'bandpass';
-  gritBp.Q.value = 0.5;
-  gritBp.frequency.value = 500;
+  gritBp.Q.value = 0.8;
+  gritBp.frequency.value = 320;
   const gritG = ac.createGain();
   gritG.gain.value = 0;
   grit.connect(gritBp).connect(gritG).connect(out);
@@ -190,7 +186,7 @@ export const flyby = () => {
   roar.loop = true;
   const roarLp = ac.createBiquadFilter();
   roarLp.type = 'lowpass';
-  roarLp.frequency.value = 300;
+  roarLp.frequency.value = 160;
   const roarG = ac.createGain();
   roarG.gain.value = 0;
   roar.connect(roarLp).connect(roarG).connect(out);
@@ -208,13 +204,13 @@ export const flyby = () => {
       const near = 1 / (1 + (dist / 3.5) ** 2); // the last few metres
       const rush = Math.min(1, Math.max(0, closing) / 12);
       const roll = 0.55 + 0.45 * Math.abs(Math.sin(tumble));
-      mass.gain.setTargetAtTime(0.06 + 0.26 * Math.pow(size, 0.8), t, 0.12);
-      massLp.frequency.setTargetAtTime(360 + 800 * size + 400 * near, t, 0.12);
-      for (const { o, mul } of oscs) o.frequency.setTargetAtTime((55 + 14 * size + 8 * near * rush) * mul, t, 0.2);
-      gritG.gain.setTargetAtTime((0.32 + 0.9 * Math.pow(size, 1.1)) * roll, t, 0.08);
-      gritBp.frequency.setTargetAtTime(500 + 1300 * size, t, 0.1);
-      roarG.gain.setTargetAtTime(0.04 * size + 0.45 * near * (0.6 + 0.4 * rush), t, 0.08);
-      roarLp.frequency.setTargetAtTime(300 + 1200 * near, t, 0.08);
+      mass.gain.setTargetAtTime(0.05 + 0.3 * Math.pow(size, 0.8), t, 0.12);
+      massLp.frequency.setTargetAtTime(90 + 330 * size + 200 * near, t, 0.12);
+      for (const { o, mul } of oscs) o.frequency.setTargetAtTime((34 + 12 * size + 6 * near * rush) * mul, t, 0.2);
+      gritG.gain.setTargetAtTime((0.015 + 0.3 * Math.pow(size, 1.3)) * roll, t, 0.08);
+      gritBp.frequency.setTargetAtTime(300 + 700 * size, t, 0.1);
+      roarG.gain.setTargetAtTime(0.5 * near * (0.6 + 0.4 * rush), t, 0.08);
+      roarLp.frequency.setTargetAtTime(160 + 500 * near, t, 0.08);
       pan?.pan.setTargetAtTime(Math.max(-1, Math.min(1, x)), t, 0.05);
     },
     /** It went past (thump: the big pass-by "whoomph"), or was destroyed: the sound falls away */
@@ -222,7 +218,7 @@ export const flyby = () => {
       if (done) return;
       done = true;
       const t = ac.currentTime;
-      for (const { o, mul } of oscs) { o.frequency.cancelScheduledValues(t); o.frequency.setValueAtTime(o.frequency.value, t); o.frequency.exponentialRampToValueAtTime(36 * mul, t + fade); }
+      for (const { o, mul } of oscs) { o.frequency.cancelScheduledValues(t); o.frequency.setValueAtTime(o.frequency.value, t); o.frequency.exponentialRampToValueAtTime(24 * mul, t + fade); }
       massLp.frequency.setTargetAtTime(70, t, fade / 3);
       roarLp.frequency.setTargetAtTime(90, t, fade / 3);
       out.gain.setTargetAtTime(0, t + (thump ? 0.15 : 0), fade / 4);
@@ -230,8 +226,8 @@ export const flyby = () => {
         // The pass-by: a low swept thump and a dark rush falling away behind you
         const o = ac.createOscillator();
         o.type = 'sine';
-        o.frequency.setValueAtTime(130, t);
-        o.frequency.exponentialRampToValueAtTime(38, t + 0.9);
+        o.frequency.setValueAtTime(95, t);
+        o.frequency.exponentialRampToValueAtTime(26, t + 0.9);
         const g = ac.createGain();
         g.gain.setValueAtTime(0.0001, t);
         g.gain.exponentialRampToValueAtTime(0.5, t + 0.05);
@@ -240,7 +236,7 @@ export const flyby = () => {
         if (rv) g.connect(rv);
         o.start(t);
         o.stop(t + 1.05);
-        sweep(1.1, 0.22, 1400, 160, 0.7);
+        sweep(1.0, 0.16, 700, 90, 0.7);
       }
       for (const s of sources) s.stop(t + fade + 0.6);
     },

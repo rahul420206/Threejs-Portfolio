@@ -428,14 +428,9 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
     rockRegistry.add(m);
     m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
     if (intro) {
-      // Out of the centre of deep space, straight at you, then sweeping just past the camera. It's
-      // aimed to miss by a little more than its own size: flying through the camera would put you
-      // inside the rock for a few frames, where its faces vanish and it blinks out like a glitch.
-      const side = Math.random() < 0.5 ? -1 : 1;
-      m.position.set(side * (0.2 + Math.random() * 0.4), (Math.random() - 0.5) * 0.6, -60);
-      const arrive = (camera.position.z - m.position.z) / 10; // seconds until it reaches the camera
-      const passX = side * (2.9 + Math.random() * 0.6), passY = (Math.random() - 0.5) * 1.4;
-      vel.current.set((passX - m.position.x) / arrive, (passY - m.position.y) / arrive, 10);
+      // Out of the centre of deep space, straight at the camera
+      m.position.set((Math.random() - 0.5) * viewport.width * 0.5, (Math.random() - 0.5) * viewport.height * 0.5, -60);
+      vel.current.set(0, 0, 10);
       spin.current.set(0.5, 0.5, 0.1);
       return () => { rockRegistry.delete(m); };
     }
