@@ -99,7 +99,7 @@ export const CERTIFICATIONS: { name: string; issuer: string; date: string; code?
   { name: 'Azure AI Engineer Associate', issuer: 'Microsoft', date: 'Jun 2026', code: 'AI-102' },
   { name: 'GitHub Foundations', issuer: 'GitHub', date: 'Jun 2026', code: 'GH-900' },
   { name: 'Azure Fundamentals', issuer: 'Microsoft', date: 'Jun 2026', code: 'AZ-900' },
-  { name: 'Azure AI Fundamentals', issuer: 'Microsoft', date: 'Jun 2026', code: 'AI-900' },
+  { name: 'Azure AI Fundamentals', issuer: 'Microsoft', date: 'Jun 2026', code: 'AI-901' },
 ];
 
 export interface ProjectInfo {
