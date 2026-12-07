@@ -54,26 +54,41 @@ const STATION_POS = new THREE.Vector3(0, 0, 0);
 const BUOYS = new THREE.Vector3(1150, 120, -950);
 const BELT_C = LOC_CENTER.belt.clone().add(new THREE.Vector3(0, -60, 0));
 const CINDER_DREAD = LOC_CENTER.cinder.clone().add(new THREE.Vector3(0, 140, -1300));
-// The chase runs down a straight corridor through the belt
+// Each act is a chase. The target flies a route that only bends gently (never a sharp turn), through
+// the thick of an asteroid field. The route is invisible (no lane, no guide lights): you fly freely,
+// and if you wander off he simply gets away.
 const RAIL_ORIGIN = LOC_CENTER.belt.clone().add(new THREE.Vector3(0, 0, -2500));
-const RAIL_X = 88, RAIL_Y = 50; // how far you can move across the lane
-// Canyon walls are mostly left and right, with the odd rock above and below
+// Trench walls are mostly left and right, with the odd rock above and below
 const wallAngle = () => (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * (Math.random() < 0.8 ? 1.3 : 2.6);
-const RAIL_LEN = 2200; // length of route kept built around you (it recycles as you fly)
-const LIGHT_STEP = 70; // spacing of the lane's guide lights
-// Every act is a pursuit down its own route
-interface ChaseAct { start: THREE.Vector3; yaw: number; seed: number; calm?: [number, number][]; walls: 'field' | 'canyon'; rocks: number; lights: 'cyan' | 'orange'; haze: [number, number, number]; gap: [number, number]; drift: number; lost: string }
+const FIELD_LEN = 3400; // length of asteroid field kept built around you along the route (it recycles)
+interface ChaseAct { start: THREE.Vector3; yaw: number; seed: number; calm?: [number, number][]; walls: 'field' | 'canyon'; rocks: number; haze: [number, number, number]; gap: [number, number]; pace: number; lost: string }
 const CHASE: ChaseAct[] = [
-  { start: new THREE.Vector3(0, 20, 420), yaw: 0, seed: 11, walls: 'field', rocks: 42, lights: 'cyan', haze: [0.006, 0.008, 0.02], gap: [230, 340], drift: 9, lost: 'Dax Corren escaped with the Lattice Key.' },
-  { start: LOC_CENTER.cinder.clone().add(new THREE.Vector3(0, 60, -4000)), yaw: 0.3, seed: 23, calm: [[5600, 9800]], walls: 'field', rocks: 30, lights: 'orange', haze: [0.03, 0.012, 0.008], gap: [300, 440], drift: 10, lost: 'The gunship got the key to Voss.' },
-  { start: RAIL_ORIGIN.clone(), yaw: 0, seed: 37, walls: 'canyon', rocks: 80, lights: 'cyan', haze: [0.006, 0.008, 0.02], gap: [170, 280], drift: 11, lost: 'Voss escaped down the trench with the key.' },
+  { start: new THREE.Vector3(0, 20, 420), yaw: 0, seed: 11, walls: 'field', rocks: 70, haze: [0.006, 0.008, 0.02], gap: [260, 380], pace: 176, lost: 'Dax Corren escaped with the Lattice Key.' },
+  { start: LOC_CENTER.cinder.clone().add(new THREE.Vector3(0, 60, -4000)), yaw: 0.3, seed: 23, calm: [[5600, 9800]], walls: 'field', rocks: 46, haze: [0.03, 0.012, 0.008], gap: [320, 460], pace: 180, lost: 'The gunship got the key to Voss.' },
+  { start: RAIL_ORIGIN.clone(), yaw: 0, seed: 37, walls: 'canyon', rocks: 95, haze: [0.006, 0.008, 0.02], gap: [200, 320], pace: 184, lost: 'Voss escaped down the trench with the key.' },
 ];
+const ESCAPE_DIST = 1500; // the target is lost if you stay this far back...
+const ESCAPE_TIME = 7; // ...for this long
+
+// Flight handling, modelled on GTA V's jets (the fields of its handling.meta flying data): thrust
+// builds while you hold the throttle and winds back to cruise when you let go (fThrust,
+// fThrustFallOff); pitch, roll and yaw each have their own authority (fPitchMult, fRollMult,
+// fYawMult), with the rudder much weaker; with the stick centred the wings roll back level
+// (fRollStabilise); a banked ship turns by itself (fFormLiftMult); and the velocity lags the nose a
+// little, so hard turns slide (fSideSlipMult). Speeds are in m/s.
+const HANDLING = {
+  cruise: 120, max: 215, boost: 300, brake: 55,
+  thrust: 1.1, fallOff: 0.55,
+  pitch: 1.7, roll: 3.1, yaw: 0.6,
+  turnRes: 6, rollStab: 1.1, formLift: 0.75, sideSlip: 3.4,
+};
 const DREAD_S = 7700; // where Act II's route passes a dreadnought
 const BELT_R = 620;
 const BELT_T = 180;
 const DREAD_POS = new THREE.Vector3(700, 160, -1750); // where it arrives at the relay in act V
 const DREAD_SCALE = 3.2;
 const SAVE_KEY = 'rm-perihelion-campaign';
+const INVERT_KEY = 'rm-perihelion-invert';
 const DIFF_KEY = 'rm-perihelion-difficulty';
 const ACT5_TIME = 150;
 
@@ -92,7 +107,7 @@ const AI: Record<AiKind, AiSpec> = {
   ace: { cruise: 86, max: 122, turn: 1.25, hp: 14, fireGap: 0.11, burst: 5, spread: 0.03, dmg: 6, range: 700, evasive: 0.8, missiles: true, score: 600, name: 'Black Talon ace' },
   phantom: { cruise: 96, max: 130, turn: 1.3, hp: 55, fireGap: 0.12, burst: 4, spread: 0.04, dmg: 5, range: 700, evasive: 0.8, missiles: false, score: 3000, name: 'DAX CORREN · STOLEN PHANTOM' },
   voss: { cruise: 96, max: 132, turn: 1.35, hp: 80, fireGap: 0.1, burst: 6, spread: 0.028, dmg: 7, range: 760, evasive: 0.85, missiles: true, score: 5000, name: 'KAEL VOSS · NIGHTFANG' },
-  wingman: { cruise: 88, max: 135, turn: 1.5, hp: 1e9, fireGap: 0.18, burst: 4, spread: 0.07, dmg: 1.5, range: 600, evasive: 0.3, missiles: false, score: 0, name: 'Juno' },
+  wingman: { cruise: 120, max: 360, turn: 1.9, hp: 1e9, fireGap: 0.18, burst: 4, spread: 0.07, dmg: 1.5, range: 600, evasive: 0.3, missiles: false, score: 0, name: 'Juno' },
 };
 
 interface Ship {
@@ -204,7 +219,13 @@ export class Game {
     rollT: -1, rollCd: 0, rollDir: 1, fireCd: 0, muzzle: 0, lockT: 0, smokeT: 0, damageTaken: 0, baseColor: new THREE.Color(),
     yawRate: 0, pitchRate: 0, rollRate: 0, hurtSaid: false, repairing: false,
   };
-  private input = { stickX: 0, stickY: 0, firing: false, boost: false, keys: new Set<string>(), mouseIn: false, touchStick: false };
+  // stickX/Y: touch or gamepad stick (+y = pushed forward); mouse: a virtual stick that eases back to centre
+  private input = { stickX: 0, stickY: 0, firing: false, boost: false, keys: new Set<string>(), mouseIn: false, touchStick: false, padThrottle: 0, padBrake: 0, padFire: false, lookX: 0, lookY: 0 };
+  private mouseStick = { x: 0, y: 0 };
+  private invertPitch = false; // GTA's default: push forward (mouse up, arrow up, numpad 8) to dive
+  private camView = 0; // V cycles: close, medium, far
+  private camQ = new THREE.Quaternion();
+  private euler = new THREE.Euler();
   private target: Target | null = null;
   private padPrev: boolean[] = [];
   private pad = false;
@@ -278,11 +299,15 @@ export class Game {
   private playerTemplate!: ShipTemplate;
   private shipId = 'striker';
   private attackers = 0;
-  private aim = { yaw: 0, pitch: 0, locked: false, dir: new THREE.Vector3(0, 0, 1) };
-  private rail: null | {
+  private aim = { locked: false }; // pointer captured: the mouse is the flight stick
+  private route: null | {
     path: ChasePath; cfg: ChaseAct; f: Frame;
-    s: number; x: number; y: number; tx: number; ty: number; vx: number; vy: number; speed: number; slowT: number;
-    lead: number; farT: number; nextObs: number; walls: THREE.InstancedMesh[]; wallData: Float32Array[]; lights: THREE.InstancedMesh; lightS: Float32Array;
+    s: number; // how far along the route you are (your position projected onto it)
+    qs: number; // how far along it the target is
+    qSpeed: number;
+    dist: number; // distance to the target
+    farT: number; nextObs: number;
+    walls: THREE.InstancedMesh[]; wallData: Float32Array[]; rockCol: Float32Array[]; // rock x, y, z, radius for collisions
   } = null;
   private playerTrails: { trail: Ribbon; local: THREE.Vector3 }[] = [];
   private quarry: Ship | null = null; // who you're chasing this act
@@ -293,7 +318,6 @@ export class Game {
   private wallObj = new THREE.Object3D();
   private hazeColor = { value: new THREE.Color(0.006, 0.008, 0.02) };
   private hazeMat: THREE.MeshStandardMaterial | null = null;
-  private laneLightGeo: THREE.BoxGeometry | null = null;
   private corridorMat() {
     if (this.hazeMat) return this.hazeMat;
     const m = this.assets.rockMat.clone();
@@ -365,6 +389,7 @@ export class Game {
     } catch { /* storage unavailable */ }
     let checkpoint = 0;
     try { checkpoint = Number(JSON.parse(localStorage.getItem(SAVE_KEY) || '{}').act) || 0; } catch { /* storage unavailable */ }
+    try { this.invertPitch = localStorage.getItem(INVERT_KEY) === '1'; } catch { /* storage unavailable */ }
 
     this.store = new Store<Snapshot>({
       phase: 'title', ready: false, arriving: false, touch: this.touch, pad: false, act: 0, actTitle: '', objective: null, comms: null, banner: null,
@@ -372,6 +397,7 @@ export class Game {
       lock: 'none', incoming: false, jammed: false, repairing: false, warning: null, target: null, score: 0, kills: 0, skills: [], totalSkills: 0,
       difficulty: this.difficulty, checkpoint, map: null, failReason: '', result: null, board: loadBoard(), boardPlace: -1, damageTick: 0,
       cutscene: null, location: LOCATION_INFO.relay.name, route: null, hangarPrompt: false, shipId: 'striker', padlock: false, mouseAim: false, chase: null,
+      invertPitch: this.invertPitch,
     });
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' });
@@ -397,6 +423,7 @@ export class Game {
     this.player.maxHull = this.player.hull = 100 * choice.mods.hullMul;
     this.playerTemplate = lib[choice.kind];
     this.playerInst = spawnShip(lib, choice.kind, assets);
+    this.playerInst.glows.forEach(g => g.material.color.multiplyScalar(0.4)); // the follow camera looks straight at your engines: keep them from hiding the ship
     this.player.baseColor.copy(this.playerInst.mat.color);
     this.bank.add(this.playerInst.group);
     this.playerRoot.add(this.bank);
@@ -663,18 +690,22 @@ export class Game {
   fireMissile() { this.launchPlayerMissile(); }
   dropFlares() { this.playerFlares(); }
   cycleTarget() { this.pickTarget(true); }
-  evade() { this.playerRoll(0); }
   togglePadlock() { this.padlock = !this.padlock; }
+  toggleInvert() {
+    this.invertPitch = !this.invertPitch;
+    try { localStorage.setItem(INVERT_KEY, this.invertPitch ? '1' : '0'); } catch { /* storage unavailable */ }
+    this.store.set({ invertPitch: this.invertPitch });
+    gsfx.ui();
+  }
 
   dispose() {
     this.disposed = true;
     voice.stop();
     this.removePod();
     this.releaseAim();
-    this.endRail();
+    this.endRoute();
     this.playerTrails.forEach(t => t.trail.dispose());
     this.hazeMat?.dispose();
-    this.laneLightGeo?.dispose();
     cancelAnimationFrame(this.raf);
     this.unbindInput();
     this.music.stop();
@@ -703,8 +734,8 @@ export class Game {
   // ===========================================================================
   // Input
   // ===========================================================================
-  // Mouse aim (War Thunder / arcade-sim style): with the pointer captured, moving the mouse moves
-  // where you're looking, and the ship flies there by itself. Far easier than a virtual stick.
+  // Mouse flying, as in GTA V on PC: with the pointer captured the mouse is the flight stick
+  // (left/right rolls, forward/back pitches) and eases back to centre when you stop moving it.
   private requestAim() {
     if (this.touch || this.aim.locked) return;
     try {
@@ -715,41 +746,23 @@ export class Game {
 
   private releaseAim() { if (document.pointerLockElement) document.exitPointerLock(); }
 
-  private syncAim() {
-    const f = this.v1.set(0, 0, 1).applyQuaternion(this.player.quat);
-    this.aim.yaw = Math.atan2(f.x, f.z);
-    this.aim.pitch = clamp(Math.asin(clamp(f.y, -1, 1)), -1.3, 1.3);
-    this.aim.dir.set(Math.sin(this.aim.yaw) * Math.cos(this.aim.pitch), Math.sin(this.aim.pitch), Math.cos(this.aim.yaw) * Math.cos(this.aim.pitch));
-  }
-
   private lockChangedAt = 0;
   private onLockChange = () => {
     const locked = document.pointerLockElement === this.canvas;
-    if (locked && !this.aim.locked) this.syncAim();
     this.lockChangedAt = performance.now();
     this.aim.locked = locked;
+    this.mouseStick.x = this.mouseStick.y = 0;
     if (!locked && this.phase === 'playing') this.togglePause();
     this.store.set({ mouseAim: locked });
   };
 
   private onPointerMove = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse') return;
-    if (this.aim.locked) {
-      if (this.phase !== 'playing') return;
-      if (this.rail) {
-        this.rail.tx = clamp(this.rail.tx + e.movementX * 0.28, -RAIL_X, RAIL_X);
-        this.rail.ty = clamp(this.rail.ty - e.movementY * 0.28, -RAIL_Y, RAIL_Y);
-      } else {
-        this.aim.yaw -= e.movementX * 0.0021;
-        this.aim.pitch = clamp(this.aim.pitch - e.movementY * 0.0021, -1.3, 1.3);
-      }
-      return;
-    }
-    const r = this.canvas.getBoundingClientRect();
-    const half = Math.min(r.width, r.height) / 2;
-    this.input.stickX = clamp((e.clientX - (r.left + r.width / 2)) / half, -1.4, 1.4);
-    this.input.stickY = clamp(-(e.clientY - (r.top + r.height / 2)) / half, -1.4, 1.4);
-    this.input.mouseIn = true;
+    if (e.pointerType !== 'mouse' || !this.aim.locked || this.phase !== 'playing') return;
+    const m = this.mouseStick;
+    m.x += e.movementX * 0.0055;
+    m.y -= e.movementY * 0.0055; // mouse forward = stick forward
+    const l = Math.hypot(m.x, m.y);
+    if (l > 1) { m.x /= l; m.y /= l; }
   };
   private onPointerDown = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse' || this.phase !== 'playing') return;
@@ -769,11 +782,12 @@ export class Game {
     }
     if (!e.repeat) {
       if (this.phase === 'playing') {
-        if (k === ' ') this.playerRoll(this.input.keys.has('a') ? -1 : this.input.keys.has('d') ? 1 : 0);
         if (k === 'e') this.launchPlayerMissile();
         if (k === 'f' || k === 'q') this.playerFlares();
-        if (k === 't' || k === 'r') this.pickTarget(true);
-        if (k === 'v') this.padlock = !this.padlock;
+        if (k === 't') this.pickTarget(true);
+        if (k === 'r') this.padlock = !this.padlock;
+        if (k === 'v') this.camView = (this.camView + 1) % 3;
+        if (k === 'i') this.toggleInvert();
         if (k === 'h' && this.store.get().hangarPrompt) this.openHangar();
         if (k === 'shift') this.input.boost = true;
       }
@@ -942,10 +956,12 @@ export class Game {
     p.vel.set(0, 0, 1).applyQuaternion(p.quat).multiplyScalar(p.speed);
     p.hull = p.maxHull; p.shield = 100; p.heat = 0; p.overheated = false; p.energy = 1;
     p.missiles = 6; p.flares = 3; p.alive = true; p.invuln = 2; p.lockT = 0; p.hurtSaid = false;
+    p.pitchRate = p.rollRate = p.yawRate = 0;
     this.playerRoot.visible = true;
     this.playerInst.mat.color.copy(p.baseColor);
     this.playerRoot.position.copy(p.pos);
     this.playerRoot.quaternion.copy(p.quat);
+    this.camQ.copy(p.quat);
     this.camPos.copy(p.pos).add(this.v1.set(0, 6, -30).applyQuaternion(p.quat));
   }
 
@@ -956,62 +972,8 @@ export class Game {
       p.deathT += dt;
       return;
     }
-    if (this.rail) this.updateRail(dt, playing);
-    else {
-    let sx = 0, sy = 0, roll = 0;
-    if (playing) {
-      // Virtual stick: the further the cursor is from the centre, the harder the turn
-      const dz = (v: number) => { const a = Math.abs(v); return a < 0.06 ? 0 : Math.sign(v) * Math.min(1, Math.pow((a - 0.06) / 0.7, 1.25)); };
-      sx = dz(this.input.stickX); sy = dz(this.input.stickY);
-      if (keys.has('arrowleft')) sx = -1; if (keys.has('arrowright')) sx = 1;
-      if (keys.has('arrowup')) sy = 1; if (keys.has('arrowdown')) sy = -1;
-      roll = (keys.has('a') ? 1 : 0) - (keys.has('d') ? 1 : 0);
-      if (keys.has('w')) p.throttle = Math.min(1, p.throttle + dt * 0.7);
-      if (keys.has('s')) p.throttle = Math.max(0, p.throttle - dt * 0.7);
-    } else if (this.phase === 'title') {
-      sx = Math.sin(this.time * 0.2) * 0.08; sy = Math.sin(this.time * 0.13) * 0.04;
-    }
-    // Slower is tighter: the classic dogfight trade-off
-    const turnMul = p.boosting ? 0.65 : 1.15 - p.throttle * 0.35;
-    const k = 1 - Math.exp(-dt * 7);
-    p.pitchRate += (sy * 2.2 * turnMul * this.ship.agility - p.pitchRate) * k;
-    p.yawRate += (-sx * 1.75 * turnMul * this.ship.agility - p.yawRate) * k;
-    p.rollRate += (roll * 2.6 - p.rollRate) * k;
-    // Auto-level when you aren't rolling, so the horizon stays readable
-    const right = this.v1.set(1, 0, 0).applyQuaternion(p.quat);
-    const fwd = this.v2.set(0, 0, 1).applyQuaternion(p.quat);
-    const level = roll === 0 && Math.abs(fwd.y) < 0.85 ? -right.y * 1.6 : 0;
-    // Barrel roll (evasive)
-    let rollSpin = 0;
-    if (p.rollT >= 0) {
-      p.rollT += dt / 0.55;
-      rollSpin = p.rollDir * Math.PI * 2 / 0.55;
-      if (p.rollT >= 1) p.rollT = -1;
-    }
-    p.rollCd = Math.max(0, p.rollCd - dt);
-    if (this.aim.locked && playing) this.steerToAim(dt);
-    else {
-      this.q1.setFromEuler(new THREE.Euler(-p.pitchRate * dt, p.yawRate * dt, (p.rollRate + level) * dt, 'YXZ'));
-      p.quat.multiply(this.q1).normalize();
-    }
-
-    // Speed
-    p.boosting = playing && this.input.boost && p.energy > 0.02 && !p.overheated;
-    p.energy = clamp(p.energy + (p.boosting ? -0.32 : 0.16) * dt, 0, 1);
-    const target = this.phase === 'title' ? 14 : this.jumpSpool > 0 ? 260 : p.boosting ? 205 * this.ship.boostMul : (32 + p.throttle * 92) * this.ship.speedMul;
-    p.speed += (target - p.speed) * (1 - Math.exp(-dt * (p.boosting ? 2.2 : 1.4)));
-    const f = this.v2.set(0, 0, 1).applyQuaternion(p.quat);
-    // A little drift when you turn hard, like an arcade flight model
-    p.vel.lerp(this.v3.copy(f).multiplyScalar(p.speed), 1 - Math.exp(-dt * 3.2));
-    if (p.rollT >= 0) p.vel.addScaledVector(this.v4.set(1, 0, 0).applyQuaternion(p.quat), p.rollDir * 60 * dt);
-    p.pos.addScaledVector(p.vel, dt);
-    this.playerRoot.position.copy(p.pos);
-    this.playerRoot.quaternion.copy(p.quat);
-    // Visual bank into turns and the barrel roll
-    this.bank.rotation.z = THREE.MathUtils.lerp(this.bank.rotation.z % (Math.PI * 2), p.yawRate * -0.45, 1 - Math.exp(-dt * 5)) + (p.rollT >= 0 ? p.rollT * Math.PI * 2 * p.rollDir : 0);
-    this.bank.rotation.x = -p.pitchRate * 0.08;
-    void rollSpin;
-    }
+    this.fly(dt, playing);
+    if (this.route) this.trackRoute(dt, playing);
 
     // Engines
     const power = (p.boosting ? 2.4 : 0.6 + p.throttle * 0.9) * (this.arrival > 0 ? 2 : 1);
@@ -1035,7 +997,7 @@ export class Game {
     if (p.missiles < 6 && this.act === 0) p.missiles = 6;
     p.flareRecharge += dt;
     if (p.flares < 3 && p.flareRecharge > 14) { p.flares++; p.flareRecharge = 0; }
-    const firing = playing && (this.input.firing || keys.has('x'));
+    const firing = playing && (this.input.firing || keys.has(' ') || keys.has('x'));
     if (firing && !p.overheated && p.fireCd <= 0) this.firePlayerLaser();
     if (!firing || p.overheated) p.heat = Math.max(0, p.heat - dt * (p.overheated ? 34 : 46));
     if (p.overheated && p.heat < 28) p.overheated = false;
@@ -1059,14 +1021,13 @@ export class Game {
 
     // Zone boundary: you can't fly off to the planet; past the edge the autopilot swings you back
     // round in a smooth arc (no stopping dead)
-    const out = !this.rail && p.pos.distanceTo(this.zoneCenter) > ARENA;
+    const out = !this.route && p.pos.distanceTo(this.zoneCenter) > ARENA;
     this.outOfBoundsT = out ? this.outOfBoundsT + dt : 0;
     if (out && this.outOfBoundsT > 2.5 && playing) {
       const back = this.v3.copy(this.zoneCenter).sub(p.pos).normalize();
       this.m1.lookAt(back, this.ZERO, this.UP);
       this.q1.setFromRotationMatrix(this.m1);
       p.quat.rotateTowards(this.q1, dt * 1.4);
-      if (this.aim.locked) this.syncAim();
     }
 
     // Hangar at the relay: swap ships when it's quiet
@@ -1078,172 +1039,205 @@ export class Game {
     if (p.hull > p.maxHull * 0.7) p.hurtSaid = false;
   }
 
-  // The ship turns towards where you're looking, banking into the turn
-  private steerToAim(dt: number) {
-    const p = this.player, a = this.aim;
-    a.dir.set(Math.sin(a.yaw) * Math.cos(a.pitch), Math.sin(a.pitch), Math.cos(a.yaw) * Math.cos(a.pitch));
+  // ===========================================================================
+  // Flight: GTA V-style jet handling (see HANDLING). Hold W (or RT) for thrust; let go and the engine
+  // winds back to cruise; S (LT) brakes. The stick (mouse, arrow keys / numpad 8-5-4-6, left stick)
+  // pitches and rolls; A/D (LB/RB) work the weaker rudder. Bank and the ship turns by itself; centre
+  // the stick and the wings roll back level. Pushing forward dives, as in GTA (I inverts it).
+  // ===========================================================================
+  private fly(dt: number, playing: boolean) {
+    const p = this.player, keys = this.input.keys, H = HANDLING;
     const fwd = this.v1.set(0, 0, 1).applyQuaternion(p.quat);
-    const right = this.v2.set(1, 0, 0).applyQuaternion(p.quat);
-    const errYaw = -right.dot(a.dir); // three's +X is to the left when looking down +Z
-    const up = this.v3.copy(this.UP).addScaledVector(this.v4.set(1, 0, 0).applyQuaternion(p.quat), -errYaw * 1.5).normalize();
-    this.m1.lookAt(a.dir, this.ZERO, up);
-    this.q1.setFromRotationMatrix(this.m1);
-    const turnMul = p.boosting ? 0.7 : 1.15 - p.throttle * 0.3;
-    p.quat.rotateTowards(this.q1, 2.5 * turnMul * this.ship.agility * dt);
-    p.yawRate = clamp(-errYaw * 3, -1.8, 1.8);
-    p.pitchRate = clamp((a.dir.y - fwd.y) * 3, -2, 2);
+    const up = this.v2.set(0, 1, 0).applyQuaternion(p.quat);
+    const left = this.v3.set(1, 0, 0).applyQuaternion(p.quat); // three's +X is the left wing when the nose points down +Z
+    const bank = Math.atan2(left.y, up.y); // + when the right wing is down
+    let pitch = 0, roll = 0, yaw = 0, thrust = 0, brake = 0;
+    const m = this.mouseStick;
+    if (playing) {
+      const k = (...names: string[]) => names.some(n => keys.has(n));
+      let sx = this.input.stickX + m.x, sy = this.input.stickY + m.y;
+      if (k('arrowleft', '4')) sx = -1;
+      if (k('arrowright', '6')) sx = 1;
+      if (k('arrowup', '8')) sy = 1;
+      if (k('arrowdown', '5')) sy = -1;
+      const dz = (v: number) => (Math.abs(v) < 0.04 ? 0 : clamp(v, -1, 1));
+      roll = dz(sx);
+      pitch = dz(sy) * (this.invertPitch ? 1 : -1); // + = nose up
+      yaw = (k('d') ? 1 : 0) - (k('a') ? 1 : 0);
+      thrust = k('w') ? 1 : Math.max(this.input.padThrottle, this.touch ? 0.8 : 0); // touch has no throttle: fly fast, BOOST to close in
+      brake = k('s') ? 1 : this.input.padBrake;
+    } else if (this.phase === 'cutscene' && this.route) {
+      // Autopilot during cutscenes: follow the route at a steady pace
+      const aim = this.route.path.point(this.route.s + 260, 0, 0, this.v4).sub(p.pos).normalize();
+      this.m1.lookAt(aim, this.ZERO, this.UP);
+      p.quat.rotateTowards(this.q1.setFromRotationMatrix(this.m1), dt * 0.9);
+    }
+    // The mouse stick eases back to centre once you stop moving it (GTA's mouse flying)
+    const ease = Math.exp(-dt * 2.6);
+    m.x *= ease; m.y *= ease;
+
+    // Speed: thrust builds while held, falls back to cruise when released
+    p.boosting = playing && this.input.boost && p.energy > 0.02;
+    p.energy = clamp(p.energy + (p.boosting ? -0.24 : 0.14) * dt, 0, 1);
+    const sm = this.ship.speedMul;
+    const cutscene = this.phase === 'cutscene';
+    const target = this.phase === 'title' ? 14 : this.jumpSpool > 0 ? 300 : cutscene ? H.cruise * (this.flags.down ? 0.6 : 1)
+      : p.boosting ? H.boost * this.ship.boostMul
+      : brake > 0 ? THREE.MathUtils.lerp(H.cruise, H.brake, brake) * sm
+      : THREE.MathUtils.lerp(H.cruise, H.max, thrust) * sm;
+    const rate = target > p.speed ? (p.boosting ? 1.5 : H.thrust * (0.4 + thrust * 0.6)) : brake > 0 ? 1.8 : H.fallOff;
+    p.speed += (target - p.speed) * (1 - Math.exp(-dt * rate));
+    p.throttle = clamp((p.speed - H.brake) / (H.max - H.brake), 0, 1);
+
+    // Rotation: rates chase the stick (vecTurnRes); authority grows with airspeed
+    const auth = clamp(p.speed / 150, 0.55, 1.1) * (p.boosting ? 0.8 : 1) * this.ship.agility;
+    const kk = 1 - Math.exp(-dt * H.turnRes);
+    const level = playing && roll === 0 && Math.abs(bank) < 1.75 ? -bank * H.rollStab : 0;
+    p.pitchRate += (pitch * H.pitch * auth - p.pitchRate) * kk;
+    p.rollRate += (roll * H.roll * auth + level - p.rollRate) * kk;
+    p.yawRate += (yaw * H.yaw * auth - p.yawRate) * kk;
+    if (playing || this.phase === 'title') {
+      // Local axes: nose up is negative about X, yaw right negative about Y, roll right positive about Z
+      this.q1.setFromEuler(this.euler.set(-p.pitchRate * dt, -p.yawRate * dt, p.rollRate * dt, 'YXZ'));
+      p.quat.multiply(this.q1);
+      // Form lift: banked, the heading swings round towards the low wing
+      const lift = -Math.sin(bank) * H.formLift * clamp(up.y * 1.6, 0, 1) * auth;
+      p.quat.premultiply(this.q1.setFromAxisAngle(this.UP, lift * dt));
+    }
+    p.quat.normalize();
+
+    // The velocity follows the nose with a little lag, so hard turns slide
+    fwd.set(0, 0, 1).applyQuaternion(p.quat);
+    p.vel.lerp(this.v4.copy(fwd).multiplyScalar(p.speed), 1 - Math.exp(-dt * H.sideSlip));
+    p.pos.addScaledVector(p.vel, dt);
+    this.playerRoot.position.copy(p.pos);
+    this.playerRoot.quaternion.copy(p.quat);
+    // A touch of extra lean into rudder turns and a nod with pitch (visual only)
+    this.bank.rotation.set(-p.pitchRate * 0.03, 0, p.yawRate * 0.18);
   }
 
   // ===========================================================================
-  // Pursuit: every act is a chase down a route with only gentle bends (Star Fox's on-rails levels,
-  // the Star Wars trench run, Ace Combat's pursuit missions). Forward speed is automatic: you slide
-  // across the lane, dodge, shoot, and boost to keep the target in range. Enemies stay ahead of you,
-  // so you never have to turn round or look back.
+  // Pursuit: every act is a chase. The target flies a route that only bends gently (Star Fox's
+  // on-rails levels, the Star Wars trench run, Ace Combat's pursuit missions), through the thick of
+  // an asteroid field. The route is invisible and you fly freely: keep him in range, or he's gone.
+  // He's quicker than your cruise and slower than full throttle, so you have to work the throttle,
+  // and boost to close in. Enemies stay ahead of you, so you never have to turn round.
   // ===========================================================================
-  private wallSpot(d: Float32Array, k: number, along: number) {
-    const R = this.rail!;
+  private fieldSpot(d: Float32Array, k: number, along: number) {
+    const R = this.route!;
     d[k] = along;
-    if (R.cfg.walls === 'canyon') { d[k + 1] = wallAngle(); d[k + 2] = 165 + Math.random() * 120; d[k + 3] = 12 + Math.pow(Math.random(), 1.5) * 30; }
-    else { d[k + 1] = Math.random() * Math.PI * 2; d[k + 2] = 200 + Math.pow(Math.random(), 0.8) * 560; d[k + 3] = 7 + Math.pow(Math.random(), 2.2) * 40; }
+    if (R.cfg.walls === 'canyon') {
+      d[k + 1] = wallAngle(); d[k + 2] = 230 + Math.random() * 170; d[k + 3] = 14 + Math.pow(Math.random(), 1.5) * 40;
+    } else {
+      // A belt: dense near the route (but leaving it clear for the chase), thinning out further away,
+      // with the big boulders out on the edges
+      const r = 120 + Math.pow(Math.random(), 1.5) * 1100;
+      d[k + 1] = Math.random() * Math.PI * 2; d[k + 2] = r;
+      const big = r > 380 && Math.random() < 0.16;
+      d[k + 3] = big ? 45 + Math.random() * 75 : 4 + Math.pow(Math.random(), 2.2) * 30;
+    }
   }
 
-  private startRail(cfg: ChaseAct) {
-    this.endRail();
+  private startRoute(cfg: ChaseAct) {
+    this.endRoute();
     const path = new ChasePath(cfg.start, cfg.yaw, cfg.seed, cfg.calm);
-    const walls: THREE.InstancedMesh[] = [];
-    const wallData: Float32Array[] = [];
-    // Guide lights down the edges of the lane: they read as a road and stream past to show your speed
-    const ROWS = Math.ceil(RAIL_LEN / LIGHT_STEP);
-    const lights = new THREE.InstancedMesh(this.laneLightGeo ??= new THREE.BoxGeometry(1.1, 1.1, 9), cfg.lights === 'orange' ? this.assets.orangeGlow : this.assets.cyanGlow, ROWS * 4);
-    lights.frustumCulled = false;
-    const lightS = new Float32Array(ROWS);
-    for (let i = 0; i < ROWS; i++) lightS[i] = i * LIGHT_STEP - 200;
-    this.scene.add(lights);
     this.hazeColor.value.setRGB(cfg.haze[0], cfg.haze[1], cfg.haze[2]);
-    this.rail = { path, cfg, f: newFrame(), s: 0, x: 0, y: 0, tx: 0, ty: 0, vx: 0, vy: 0, speed: 150, slowT: 0, lead: 170, farT: 0, nextObs: 650, walls, wallData, lights, lightS };
-    path.frame(0, this.rail.f);
-    const per = Math.round(cfg.rocks * (this.low ? 0.65 : 1));
+    const walls: THREE.InstancedMesh[] = [], wallData: Float32Array[] = [], rockCol: Float32Array[] = [];
+    this.route = { path, cfg, f: newFrame(), s: 0, qs: 320, qSpeed: cfg.pace, dist: 320, farT: 0, nextObs: 700, walls, wallData, rockCol };
+    path.frame(0, this.route.f);
+    const per = Math.round(cfg.rocks * (this.low ? 0.6 : 1));
     const total = per * this.assets.rockGeos.length;
     this.assets.rockGeos.forEach((geo, m) => {
       const mesh = new THREE.InstancedMesh(geo, this.corridorMat(), per);
       mesh.frustumCulled = false;
       const data = new Float32Array(per * 4); // along, angle, radius, scale
-      for (let i = 0; i < per; i++) this.wallSpot(data, i * 4, ((i * this.assets.rockGeos.length + m) / total) * RAIL_LEN - 200);
+      for (let i = 0; i < per; i++) this.fieldSpot(data, i * 4, ((i * this.assets.rockGeos.length + m) / total) * FIELD_LEN - 300);
       walls.push(mesh);
       wallData.push(data);
+      rockCol.push(new Float32Array(per * 4));
       this.scene.add(mesh);
     });
-    this.layoutWalls(true);
+    this.layoutField(true);
   }
 
-  private endRail() {
-    if (!this.rail) return;
-    this.rail.walls.forEach(m => { this.scene.remove(m); m.dispose(); });
-    this.scene.remove(this.rail.lights);
-    this.rail.lights.dispose();
-    this.rail = null;
+  private endRoute() {
+    if (!this.route) return;
+    this.route.walls.forEach(m => { this.scene.remove(m); m.dispose(); });
+    this.route = null;
   }
 
-  private layoutWalls(all: boolean) {
-    const R = this.rail!;
+  // Rocks behind you are recycled to the far end of the field
+  private layoutField(all: boolean) {
+    const R = this.route!;
     const o = this.wallObj;
     R.walls.forEach((mesh, m) => {
-      const d = R.wallData[m];
+      const d = R.wallData[m], col = R.rockCol[m];
       let changed = all;
       for (let i = 0; i < mesh.count; i++) {
         const k = i * 4;
-        if (d[k] < R.s - 200) { this.wallSpot(d, k, d[k] + RAIL_LEN); changed = true; }
+        if (d[k] < R.s - 300) { this.fieldSpot(d, k, d[k] + FIELD_LEN); changed = true; }
         else if (!all) continue;
         const ang = d[k + 1], r = d[k + 2];
-        R.path.point(d[k], Math.cos(ang) * r, Math.sin(ang) * r * 0.7, o.position);
+        R.path.point(d[k], Math.cos(ang) * r, Math.sin(ang) * r * 0.62, o.position);
         o.rotation.set(ang * 3.1, ang * 1.7 + d[k] * 0.01, ang);
         o.scale.setScalar(d[k + 3]);
         o.updateMatrix();
         mesh.setMatrixAt(i, o.matrix);
+        col[k] = o.position.x; col[k + 1] = o.position.y; col[k + 2] = o.position.z; col[k + 3] = d[k + 3] * 0.86;
       }
       if (changed) mesh.instanceMatrix.needsUpdate = true;
     });
-    let moved = all;
-    for (let i = 0; i < R.lightS.length; i++) {
-      if (R.lightS[i] < R.s - 200) { R.lightS[i] += R.lightS.length * LIGHT_STEP; moved = true; }
-      else if (!all) continue;
-      R.path.tangent(R.lightS[i], this.v1);
-      o.quaternion.setFromUnitVectors(this.v2.set(0, 0, 1), this.v1);
-      o.scale.setScalar(1);
-      for (let c = 0; c < 4; c++) {
-        R.path.point(R.lightS[i], (c & 1 ? 1 : -1) * (RAIL_X + 26), (c & 2 ? 1 : -1) * (RAIL_Y + 18), o.position);
-        o.updateMatrix();
-        R.lights.setMatrixAt(i * 4 + c, o.matrix);
-      }
-    }
-    if (moved) R.lights.instanceMatrix.needsUpdate = true;
   }
 
-  private updateRail(dt: number, playing: boolean) {
-    const R = this.rail!;
+  private trackRoute(dt: number, playing: boolean) {
+    const R = this.route!;
     const p = this.player;
-    const keys = this.input.keys;
-    if (playing && !this.aim.locked) {
-      let sx = this.input.stickX, sy = this.input.stickY;
-      if (keys.has('arrowleft') || keys.has('a')) sx = -1; if (keys.has('arrowright') || keys.has('d')) sx = 1;
-      if (keys.has('arrowup') || keys.has('w')) sy = 1; if (keys.has('arrowdown') || keys.has('s')) sy = -1;
-      const dz = (v: number) => (Math.abs(v) < 0.08 ? 0 : v);
-      R.tx = clamp(R.tx + dz(sx) * 170 * dt, -RAIL_X, RAIL_X);
-      R.ty = clamp(R.ty + dz(sy) * 120 * dt, -RAIL_Y, RAIL_Y);
+    // Where you are along the route: your position projected onto it (a few Newton steps)
+    for (let i = 0; i < 4; i++) {
+      const f = R.path.frame(R.s, R.f);
+      const ds = clamp(this.v1.copy(p.pos).sub(f.pos).dot(f.tan), -400, 400);
+      R.s = Math.max(0, R.s + ds);
+      if (Math.abs(ds) < 0.5) break;
     }
-    const k = 1 - Math.exp(-dt * 5);
-    const nx = R.x + (R.tx - R.x) * k, ny = R.y + (R.ty - R.y) * k;
-    R.vx = (nx - R.x) / Math.max(dt, 1e-3); R.vy = (ny - R.y) / Math.max(dt, 1e-3);
-    R.x = nx; R.y = ny;
-    p.boosting = playing && this.input.boost && p.energy > 0.02;
-    p.energy = clamp(p.energy + (p.boosting ? -0.26 : 0.16) * dt, 0, 1);
-    R.slowT = Math.max(0, R.slowT - dt);
-    const target = R.slowT > 0 ? 95 : p.boosting ? 235 * this.ship.boostMul : 150;
-    R.speed += (target - R.speed) * (1 - Math.exp(-dt * 2.2));
-    const hold = this.phase === 'cutscene' && !!this.flags.down && !this.jumpSpool; // end-of-act cutscene
-    if (!hold) R.s += R.speed * dt;
-    const f = R.path.frame(R.s, R.f);
-    p.speed = R.speed;
-    p.pos.copy(f.pos).addScaledVector(f.right, R.x).addScaledVector(f.up, R.y);
-    p.vel.copy(f.tan).multiplyScalar(R.speed).addScaledVector(f.right, R.vx).addScaledVector(f.up, R.vy);
-    // Nose follows the route, tipped towards where you're sliding; bank into bends and slides
-    const look = this.v1.copy(f.tan).addScaledVector(f.right, R.vx * 0.003).addScaledVector(f.up, R.vy * 0.003).normalize();
-    const roll = clamp(f.bank * 0.8 + R.vx * 0.006, -0.7, 0.7);
-    this.m1.lookAt(look, this.ZERO, this.v2.copy(f.up).multiplyScalar(Math.cos(roll)).addScaledVector(f.right, Math.sin(roll)));
-    p.quat.setFromRotationMatrix(this.m1);
-    p.yawRate = 0; p.pitchRate = 0;
-    this.playerRoot.position.copy(p.pos);
-    this.playerRoot.quaternion.copy(p.quat);
-    this.bank.rotation.set(0, 0, p.rollT >= 0 ? p.rollT * Math.PI * 2 * p.rollDir : 0);
-    if (p.rollT >= 0) { p.rollT += dt / 0.55; if (p.rollT >= 1) p.rollT = -1; }
-    p.rollCd = Math.max(0, p.rollCd - dt);
-    // The route builds itself ahead of you: rocks to weave around or shoot
-    this.layoutWalls(false);
-    while (R.nextObs < R.s + 1300) {
-      const n = Math.random() < 0.22 ? 3 : 1;
+    R.path.frame(R.s, R.f);
+    this.layoutField(false);
+    // Loose rocks drifting near the route ahead: shoot them or fly round them
+    while (R.nextObs < R.s + 1500) {
+      const n = Math.random() < 0.25 ? 3 : 1;
       for (let i = 0; i < n; i++) {
-        const r = rnd(7, 15);
+        const r = rnd(8, 17);
         const mesh = new THREE.Mesh(this.assets.rockGeos[Math.floor(Math.random() * this.assets.rockGeos.length)], this.corridorMat());
         mesh.scale.setScalar(r);
-        R.path.point(R.nextObs + i * 30, rnd(-RAIL_X, RAIL_X), rnd(-RAIL_Y, RAIL_Y), mesh.position);
+        R.path.point(R.nextObs + i * 30, rnd(-120, 120), rnd(-65, 65), mesh.position);
         mesh.rotation.set(rnd(0, 6), rnd(0, 6), 0);
         this.scene.add(mesh);
-        this.hazards.push({ mesh, pos: mesh.position, vel: new THREE.Vector3(), r, hp: 3, alive: true, spin: new THREE.Vector3(rnd(-0.5, 0.5), rnd(-0.5, 0.5), 0) });
+        this.hazards.push({ mesh, pos: mesh.position, vel: new THREE.Vector3(rnd(-6, 6), rnd(-4, 4), rnd(-6, 6)), r, hp: 3, alive: true, spin: new THREE.Vector3(rnd(-0.5, 0.5), rnd(-0.5, 0.5), 0) });
       }
       R.nextObs += rnd(R.cfg.gap[0], R.cfg.gap[1]);
     }
-    // The target cruises a little faster than you: he pulls away unless you boost, and every rock
-    // you hit costs you ground. Stay too far back for too long and he's gone.
-    if (playing && this.quarry && this.quarry.alive && this.quarry.dying < 0 && !this.actDone) {
-      R.lead = clamp(R.lead + (150 + R.cfg.drift - R.speed) * dt, 75, 650);
-      R.farT = R.lead > 560 ? R.farT + dt : Math.max(0, R.farT - dt);
+    // The target: quicker than your cruise, slower than full throttle. Right on his tail he guns it
+    // (you can't overtake him); far behind he eases off a little, so a good boost can win it back.
+    const q = this.quarry;
+    if (q && q.alive && q.dying < 0) {
+      R.dist = q.pos.distanceTo(p.pos);
+      const gap = R.qs - R.s;
+      let v = R.cfg.pace;
+      if (gap < 260) v = Math.max(v, p.speed + (260 - gap) * 0.9);
+      else if (gap > 700) v -= Math.min(40, (gap - 700) * 0.06);
+      if (!playing) v = gap < 320 ? Math.max(R.cfg.pace, p.speed + 25) : p.speed;
+      R.qSpeed += (v - R.qSpeed) * (1 - Math.exp(-dt * 1.5));
+      R.qs += R.qSpeed * dt;
+      if (playing && !this.actDone) R.farT = R.dist > ESCAPE_DIST ? R.farT + dt : Math.max(0, R.farT - dt * 2);
     }
   }
 
-  // An enemy in the pursuit: the target, or an escort flying between you and it
+  // An enemy in the pursuit: the target, or an escort flying in loose formation just behind him
+  // (`lead` sets how far back in the formation), still well ahead of you
+  private escortAlong(lead: number, t: number) { return this.route!.qs - 20 - lead * 70 + 25 * Math.sin(t * 0.4); }
+
   private spawnChaser(kind: AiKind, role: 'target' | 'escort', ox = 0, oy = 0, lead = 0.6, ahead = 0) {
-    const R = this.rail!;
-    const along = R.s + (role === 'target' ? R.lead : R.lead * lead) + ahead;
+    const R = this.route!;
+    const along = (role === 'target' ? R.qs : this.escortAlong(lead, this.time)) + ahead;
     const pos = R.path.point(along, ox, oy, new THREE.Vector3());
     const s = this.spawnShip(kind, 'enemy', pos, R.path.tangent(along, new THREE.Vector3()), 'chase');
     s.chase = { role, ox, oy, lead };
@@ -1292,18 +1286,13 @@ export class Game {
     const m = t.muzzles[p.muzzle++ % 2];
     const origin = this.v1.copy(m).applyQuaternion(p.quat).add(p.pos);
     const dir = this.v2.set(0, 0, 1).applyQuaternion(p.quat);
-    // With mouse aim the guns converge on the point you're looking at
-    if (this.aim.locked && !this.rail) {
-      const want = this.v4.copy(this.camera.position).addScaledVector(this.aim.dir, 480).sub(origin).normalize();
-      if (dir.angleTo(want) < 0.2) dir.copy(want);
-    }
     // Gentle aim assist towards the lead pip
     const tg = this.target;
     if (tg && this.isHostile(tg) && tg.alive) {
       const lead = this.leadPoint(tg, this.v3);
       const want = this.v4.copy(lead).sub(origin).normalize();
       const ang = dir.angleTo(want);
-      const assist = THREE.MathUtils.degToRad(this.rail ? 7 : this.touch ? 8 : 4);
+      const assist = THREE.MathUtils.degToRad(this.touch ? 9 : 6);
       if (ang < assist) dir.copy(want);
     }
     const v = this.v3.copy(dir).multiplyScalar(BOLT_SPEED).add(p.vel);
@@ -1336,16 +1325,6 @@ export class Game {
     p.flares--;
     p.flareRecharge = 0;
     this.spawnFlares(p.pos, p.vel, 'ally');
-    gsfx.roll();
-  }
-
-  private playerRoll(dir: number) {
-    const p = this.player;
-    if (this.phase !== 'playing' || !p.alive || p.rollCd > 0) return;
-    p.rollDir = dir || (Math.random() < 0.5 ? -1 : 1);
-    p.rollT = 0;
-    p.rollCd = 1.8;
-    p.invuln = Math.max(p.invuln, 0.35);
     gsfx.roll();
   }
 
@@ -1474,6 +1453,23 @@ export class Game {
       this.particles.burst(p.pos, 30, 30, SPARKS, 0.6, 0.6, { drag: 1 });
       gsfx.explosion(1);
     };
+    // The chase's asteroid field: glance off and lose speed (and ground on the target)
+    const R = this.route;
+    if (R) {
+      const pr = this.playerTemplate.radius * 0.55;
+      for (const col of R.rockCol) {
+        for (let k = 0; k < col.length; k += 4) {
+          const dx = p.pos.x - col[k], dy = p.pos.y - col[k + 1], dz = p.pos.z - col[k + 2], rr = col[k + 3] + pr;
+          if (dx * dx + dy * dy + dz * dz > rr * rr) continue;
+          const n = this.v1.set(dx, dy, dz).normalize();
+          p.pos.set(col[k], col[k + 1], col[k + 2]).addScaledVector(n, rr + 2); // out to the surface
+          hit(n, 10 + p.speed * 0.07);
+          p.invuln = Math.max(p.invuln, 0.6);
+          this.flags.bumped = 1;
+          return;
+        }
+      }
+    }
     // Station
     const ds = p.pos.distanceTo(STATION_POS);
     if (ds < (this.props ? 55 : 70) || (!this.props && Math.abs(p.pos.y - 20) < 14 && Math.abs(Math.hypot(p.pos.x, p.pos.z) - 100) < 12)) {
@@ -1501,6 +1497,7 @@ export class Game {
   private shipDamageFx(pos: THREE.Vector3, quat: THREE.Quaternion, hardpoints: THREE.Vector3[], dmg: number, dt: number, state: { smokeT: number }, mat: THREE.MeshStandardMaterial, base: THREE.Color, flash: number) {
     mat.color.copy(base).multiplyScalar(1 - 0.5 * clamp(dmg, 0, 1));
     mat.emissive.setRGB(3 * flash, 1.4 * flash, 0.5 * flash);
+    (mat.userData.paint as (() => void) | undefined)?.(); // detailed models: pass it on to every material
     if (dmg < 0.35) return;
     state.smokeT -= dt;
     if (state.smokeT > 0) return;
@@ -1544,6 +1541,7 @@ export class Game {
     this.scene.remove(s.obj);
     s.ribbons.forEach(r => { this.scene.remove(r.trail.mesh); r.trail.dispose(); });
     s.inst.mat.dispose();
+    s.inst.mats.forEach(m => m.dispose());
     s.inst.flameMat.dispose();
     s.inst.glows.forEach(g => g.material.dispose());
     if (this.target === s) this.target = null;
@@ -1586,8 +1584,8 @@ export class Game {
       s.pos.addScaledVector(s.vel, dt);
       return;
     }
-    // Corridor chase: Voss (and his aces) weave down the corridor ahead of you; Juno flies on your wing
-    if (this.rail && (s.state === 'chase' || s.kind === 'wingman')) { this.updateRailShip(s, dt); return; }
+    // Pursuit: the target and his escorts fly the route ahead of you
+    if (this.route && s.state === 'chase') { this.updateChaseShip(s, dt); return; }
 
     // ---- Decide ----
     const p = this.player;
@@ -1600,10 +1598,11 @@ export class Game {
     switch (s.state) {
       case 'escort': {
         // Wingman: fight the nearest enemy near you, otherwise fly in formation
-        const foe = this.nearest(s.pos, 900, t => t.team === 'enemy' && t.dying < 0 && t.kind !== 'voss');
-        if (foe) { s.target = foe; desired.copy(this.aimDir(s, foe, this.v3)); speed = spec.max * 0.85; shootAt = foe; }
+        // (Juno leaves the target himself to you, and she keeps up however fast you fly)
+        const foe = this.nearest(s.pos, 900, t => t.team === 'enemy' && t.dying < 0 && t.kind !== 'voss' && t !== this.quarry);
+        if (foe) { s.target = foe; desired.copy(this.aimDir(s, foe, this.v3)); speed = Math.max(spec.max * 0.85, p.speed * 1.1); shootAt = foe; }
         else {
-          const slot = this.v3.set(38, 6, -26).applyQuaternion(p.quat).add(p.pos);
+          const slot = this.v3.set(-40, 7, -30).applyQuaternion(p.quat).add(p.pos);
           desired.copy(slot).sub(s.pos);
           const d = desired.length();
           desired.normalize();
@@ -1768,41 +1767,37 @@ export class Game {
 
   private setState(s: Ship, st: AiState) { s.state = st; s.stateT = 0; }
 
-  private updateRailShip(s: Ship, dt: number) {
-    const R = this.rail!;
+  private updateChaseShip(s: Ship, dt: number) {
+    const R = this.route!;
     const p = this.player;
     const t = this.time + s.jink.x * 13;
-    const target = this.v3;
-    let along: number;
-    if (s.kind === 'wingman') {
-      along = R.s - 22;
-      R.path.point(along, clamp(R.x * 0.4 - 62, -RAIL_X - 20, RAIL_X), R.y * 0.4 + 12, target);
-    } else {
-      const c = s.chase ?? { role: 'target' as const, ox: 0, oy: 0, lead: 1 };
-      const lead = c.role === 'target' ? R.lead : Math.min(640, Math.max(70, R.lead * c.lead + 40 * Math.sin(t * 0.4)));
-      along = R.s + lead;
-      const x = clamp(c.ox + (c.role === 'target' ? 58 : 34) * Math.sin(t * 0.55) + 14 * Math.sin(t * 1.6), -RAIL_X, RAIL_X);
-      const y = clamp(c.oy + 26 * Math.sin(t * 0.43), -RAIL_Y, RAIL_Y);
-      R.path.point(along, x, y, target);
-    }
+    const c = s.chase ?? { role: 'target' as const, ox: 0, oy: 0, lead: 1 };
+    const isTarget = c.role === 'target';
+    // Escorts scatter (off ahead and to the sides) once the target goes down
+    const scatter = !isTarget && c.lead >= 3;
+    const along = isTarget ? R.qs : scatter ? R.qs + 260 : this.escortAlong(c.lead, t);
+    const spread = scatter ? 3 : 1;
+    // Weave about the route: never straight, never sharp
+    const x = c.ox * spread + (isTarget ? 70 : 40) * Math.sin(t * 0.5) + 18 * Math.sin(t * 1.6);
+    const y = c.oy * spread + 32 * Math.sin(t * 0.43);
+    const target = R.path.point(along, x, y, this.v3);
     const prev = this.v4.copy(s.pos);
     s.pos.lerp(target, 1 - Math.exp(-dt * 3));
     s.vel.copy(s.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
     s.speed = s.vel.length();
-    // Always faces down the route (even while dropping back into place), banking as it weaves
+    // Faces down the route, banking as it weaves
     const f = R.path.frame(along, this.chaseFrame);
-    const lateral = clamp(s.vel.dot(f.right) - R.vx * (s.kind === 'wingman' ? 0.4 : 0), -200, 200);
+    const lateral = clamp(s.vel.dot(f.right), -200, 200);
     const vertical = clamp(s.vel.dot(f.up), -200, 200);
     const dir = this.v2.copy(f.tan).addScaledVector(f.right, lateral * 0.0025).addScaledVector(f.up, vertical * 0.0025).normalize();
     const roll = clamp(f.bank + lateral * 0.006, -0.8, 0.8);
     this.m1.lookAt(dir, this.ZERO, this.v4.copy(f.up).multiplyScalar(Math.cos(roll)).addScaledVector(f.right, Math.sin(roll)));
     s.quat.setFromRotationMatrix(this.m1);
     s.inst.flameMat.uniforms.uPower.value = 1.6;
-    if (s.team === 'enemy' && this.phase === 'playing') {
+    if (this.phase === 'playing') {
       // They shoot back over their shoulder; the target also lays mines in your path
-      const isTarget = s.chase?.role === 'target';
       s.fireCd -= dt;
-      if (s.fireCd <= 0 && s.pos.distanceTo(p.pos) < 850) {
+      if (s.fireCd <= 0 && s.pos.distanceTo(p.pos) < 900) {
         s.fireCd = (isTarget ? rnd(1.8, 3.0) : rnd(1.4, 2.6)) / this.diff.fire;
         for (let i = 0; i < (isTarget ? 2 : 1); i++) this.turretShot(s.pos, this.playerTarget(), s.spec.dmg * 1.1, isTarget ? 0.045 : 0.065, 0);
         gsfx.enemyShot();
@@ -1810,7 +1805,7 @@ export class Game {
       s.missileCd -= dt;
       if (isTarget && (s.kind === 'voss' || this.flags.mines) && s.missileCd <= 0) { s.missileCd = rnd(5, 7); this.dropMine(s); }
     }
-    this.shipDamageFx(s.pos, s.quat, s.hardpoints, s.kind === 'wingman' ? 0 : 1 - s.hp / s.maxHp, dt, s, s.inst.mat, s.baseColor, s.hitFlash);
+    this.shipDamageFx(s.pos, s.quat, s.hardpoints, 1 - s.hp / s.maxHp, dt, s, s.inst.mat, s.baseColor, s.hitFlash);
     for (const r of s.ribbons) r.trail.update(this.v4.copy(r.local).applyQuaternion(s.quat).add(s.pos), this.camera.position, 0.8);
   }
 
@@ -2269,11 +2264,13 @@ export class Game {
 
   // Where you (and Juno) start each act: the start of that act's pursuit route
   private placeForAct(n: number) {
-    this.startRail(CHASE[n - 1]);
-    const R = this.rail!;
+    this.startRoute(CHASE[n - 1]);
+    const R = this.route!;
     this.resetPlayer(R.f.pos.clone(), R.f.tan.clone());
+    this.player.speed = HANDLING.cruise;
+    this.player.vel.copy(R.f.tan).multiplyScalar(HANDLING.cruise);
     this.player.hull = Math.max(this.player.hull, this.player.maxHull * 0.6);
-    if (this.wingman) { R.path.point(-22, -62, 12, this.wingman.pos); this.wingman.quat.copy(this.player.quat); this.wingman.vel.set(0, 0, 0); }
+    if (this.wingman) { R.path.point(-24, 40, 7, this.wingman.pos); this.wingman.quat.copy(this.player.quat); this.wingman.vel.copy(this.player.vel); }
   }
 
   private beginAct(n: number, fresh: boolean) {
@@ -2299,7 +2296,7 @@ export class Game {
     this.commsUntil = 0;
     const intro: Shot[] = [];
     const p = this.player;
-    const R = this.rail!;
+    const R = this.route!;
     const fwdOf = (sh: Ship, out: THREE.Vector3) => out.set(0, 0, 1).applyQuaternion(sh.quat);
     switch (n) {
       case 1: {
@@ -2347,11 +2344,11 @@ export class Game {
       }
     }
     this.target = this.quarry;
-    // Skill crystals: four per act, floating in the lane ahead. Fly through them for shields and missiles
+    // Skill crystals: four per act, floating near the route ahead. Fly through them for shields and missiles
     this.crystals.forEach((c, i) => {
       const mine = Math.floor(i / 4) === n - 1;
       c.obj.visible = c.alive && mine;
-      if (mine && c.alive) R.path.point(R.s + 2600 + (i % 4) * 3300 + rnd(0, 600), rnd(-70, 70), rnd(-38, 38), c.pos);
+      if (mine && c.alive) R.path.point(R.s + 2600 + (i % 4) * 3300 + rnd(0, 600), rnd(-110, 110), rnd(-55, 55), c.pos);
     });
     if (intro.length && !this.seen['act' + n]) {
       this.seen['act' + n] = true;
@@ -2415,7 +2412,7 @@ export class Game {
     this.last = performance.now();
     this.store.set({ phase: 'playing', cutscene: null });
     c.onEnd();
-    this.syncAim();
+    this.mouseStick.x = this.mouseStick.y = 0;
   }
 
   skipCutscene() {
@@ -2462,7 +2459,7 @@ export class Game {
         cam: (t, c) => { c.pos.set(0, 3.5, -16).applyQuaternion(p.quat).add(p.pos); c.look.set(0, 0, 200).applyQuaternion(p.quat).add(p.pos); c.fov = 68 + (1 - t) * 34; },
       },
     ], () => { this.jumpSpool = 0; this.store.set({ route: null }); then(); });
-    this.endRail();
+    this.endRoute();
   }
 
   // ===========================================================================
@@ -2499,8 +2496,10 @@ export class Game {
     const frac = p.hull / p.maxHull;
     this.bank.remove(this.playerInst.group);
     this.playerInst.mat.dispose();
+    this.playerInst.mats.forEach(m => m.dispose());
     this.playerInst.flameMat.dispose();
     this.playerInst = spawnShip(this.lib, choice.kind, this.assets);
+    this.playerInst.glows.forEach(g => g.material.color.multiplyScalar(0.4)); // the follow camera looks straight at your engines: keep them from hiding the ship
     this.bank.add(this.playerInst.group);
     this.playerTemplate = this.lib[choice.kind];
     this.buildPlayerTrails();
@@ -2519,7 +2518,7 @@ export class Game {
   // ===========================================================================
   private updateHazards(dt: number, playing: boolean) {
     const p = this.player;
-    if (playing && this.act === 4 && this.flags.phase === 1 && this.location === 'belt' && !this.rail) {
+    if (playing && this.act === 4 && this.flags.phase === 1 && this.location === 'belt' && !this.route) {
       this.hazardT -= dt;
       if (this.hazardT <= 0 && this.hazards.length < 6) {
         this.hazardT = rnd(3.5, 5.5);
@@ -2545,7 +2544,7 @@ export class Game {
       if (playing && p.alive && p.invuln <= 0 && h.pos.distanceTo(p.pos) < h.r + 4) {
         this.damagePlayer(16, h.pos);
         this.damageHazard(h, 99);
-        if (this.rail) { this.rail.slowT = 1.3; this.flags.bumped = 1; }
+        if (this.route) { p.speed *= 0.55; this.flags.bumped = 1; } // every rock you hit costs you ground
       }
       const ahead = this.v1.copy(h.pos).sub(p.pos).dot(this.v2.set(0, 0, 1).applyQuaternion(p.quat));
       if (ahead < -150 || h.pos.distanceTo(p.pos) > 2600) h.alive = false;
@@ -2582,7 +2581,7 @@ export class Game {
       return;
     }
     const q = this.quarry;
-    const R = this.rail;
+    const R = this.route;
     if (!q || !R || this.phase !== 'playing') return;
     this.flags.t = (this.flags.t ?? 0) + dt; // time actually flying this act
     const T = this.flags.t;
@@ -2591,8 +2590,8 @@ export class Game {
     const once = (k: string) => { if (this.flags[k]) return false; this.flags[k] = 1; return true; };
     // Shared: losing him, bumping rocks
     if (!down) {
-      if (R.lead > 420 && T > (this.flags.loseAt ?? -99) + 20) { this.flags.loseAt = T; this.say(this.act === 1 ? LINES.act1Lose : this.act === 2 ? LINES.act2Lose : LINES.act3Lose); }
-      if (R.farT > 6) { this.fail(R.cfg.lost); return; }
+      if (R.dist > 1000 && T > (this.flags.loseAt ?? -99) + 20) { this.flags.loseAt = T; this.say(this.act === 1 ? LINES.act1Lose : this.act === 2 ? LINES.act2Lose : LINES.act3Lose); }
+      if (R.farT > ESCAPE_TIME) { this.fail(R.cfg.lost); return; }
     }
     if (this.flags.bumped && once('hitSaid')) this.say(LINES.act1Hit);
     if (down && !this.flags.down) for (const e of this.ships) if (e.chase?.role === 'escort') e.chase.lead = 3; // escorts scatter
@@ -2631,9 +2630,9 @@ export class Game {
 
   private endAct1(dax: Ship) {
     this.hushRadio();
-    const R = this.rail!, p = this.player;
+    const R = this.route!, p = this.player;
     const at = dax.pos.clone();
-    const fwd = R.path.tangent(R.s + R.lead, new THREE.Vector3());
+    const fwd = R.path.tangent(R.qs, new THREE.Vector3());
     this.playCutscene([
       { dur: 2.6, line: LINES.act1End[0], cam: (t, c) => { c.pos.copy(at).addScaledVector(fwd, 30 - t * 10).add(this.v3.set(22, 9, 0)); c.look.copy(dax.pos); c.fov = 48; } },
       { dur: 3.0, line: LINES.act1End[1], start: () => this.launchPod(at, this.v1.copy(fwd).multiplyScalar(170), 2.2), cam: (t, c) => { const pp = this.pod ? this.pod.position : at; c.pos.copy(pp).addScaledVector(fwd, -34 - t * 20).add(this.v3.set(-6, 9, 0)); c.look.copy(pp).addScaledVector(fwd, 30); c.fov = 52; } },
@@ -2644,9 +2643,9 @@ export class Game {
 
   private endAct2(gunship: Ship) {
     this.hushRadio();
-    const R = this.rail!, p = this.player;
+    const R = this.route!, p = this.player;
     const at = gunship.pos.clone();
-    const fwd = R.path.tangent(R.s + R.lead, new THREE.Vector3());
+    const fwd = R.path.tangent(R.qs, new THREE.Vector3());
     const right = this.v1.crossVectors(fwd, this.UP).normalize().clone();
     let v: Ship | null = null;
     const camHold = new THREE.Vector3(), camLook = new THREE.Vector3();
@@ -2757,7 +2756,7 @@ export class Game {
   }
 
   private clearHostiles() {
-    this.endRail();
+    this.endRoute();
     this.quarry = null;
     this.removePod();
     this.hazards.forEach(h => this.scene.remove(h.mesh)); this.hazards = [];
@@ -2847,36 +2846,37 @@ export class Game {
       this.camPos.lerp(this.v1, k);
       this.camLook.lerp(this.v2, k);
     } else {
-      // Chase camera: lags behind turns so you feel them
-      const back = this.v1.set(0, 4.4, -17 - (p.boosting ? 4 : 0)).applyQuaternion(p.quat).add(p.pos);
-      const look = this.v2.set(0, 2.2, 40).applyQuaternion(p.quat).add(p.pos);
+      // GTA-style follow camera: behind and a little above, swinging round after the ship with a lag
+      // so you feel the turns. It keeps the horizon level (it doesn't roll with you) but follows you
+      // through climbs, dives and loops. Hold C to look back, R frames the target, V changes the
+      // distance, and the right stick looks around.
+      const len = this.playerTemplate.length;
+      const fwd = this.v1.set(0, 0, 1).applyQuaternion(p.quat);
+      const shipUp = this.v2.set(0, 1, 0).applyQuaternion(p.quat);
+      const level = clamp(1 - Math.abs(fwd.y) * 1.15, 0, 1) * clamp(shipUp.y * 2 + 0.6, 0, 1);
+      const upT = this.v3.copy(shipUp).lerp(this.UP, 0.85 * level).normalize();
+      this.m1.lookAt(fwd, this.ZERO, upT);
+      this.camQ.slerp(this.q1.setFromRotationMatrix(this.m1), 1 - Math.exp(-dt * 4.5));
+      const dist = [2.2, 3.1, 4.3][this.camView] * len + 6 + Math.max(0, p.speed - HANDLING.cruise) * 0.03;
+      const height = len * 0.42 + 2;
+      const back = this.v4.set(0, height, -dist);
+      const lx = this.input.lookX, ly = this.input.lookY;
+      if (lx || ly) back.applyAxisAngle(this.v2.set(1, 0, 0), ly * 0.9).applyAxisAngle(this.v2.set(0, 1, 0), -lx * Math.PI * 0.9);
+      const lookBack = this.input.keys.has('c');
+      if (lookBack) back.set(0, height * 0.9, dist * 0.95);
+      back.applyQuaternion(this.camQ).add(p.pos);
+      const look = this.v1.set(0, height * 0.3, lookBack ? -60 : 34).applyQuaternion(this.camQ).add(p.pos);
       const t = this.target;
-      const padlock = (this.padlock || this.input.keys.has('c')) && t && t.alive && !this.rail;
-      const R = this.rail;
-      if (R) {
-        // Corridor: a steady camera behind you that drifts with your position, like a rail shooter
-        // Looks a little way down the route, so you see bends coming
-        R.path.point(R.s - 22 - (p.boosting ? 5 : 0), R.x * 0.8, R.y * 0.8 + 6, back);
-        R.path.point(R.s + 90, R.x * 0.55, R.y * 0.55 + 2, look);
-      } else if (this.aim.locked && !padlock) {
-        // Mouse aim: the camera looks where you're aiming; the ship swings round to follow
-        back.copy(p.pos).addScaledVector(this.aim.dir, -18 - (p.boosting ? 4 : 0)).add(this.v3.set(0, 4.6, 0));
-        look.copy(p.pos).addScaledVector(this.aim.dir, 90);
-      } else if (padlock) {
+      if (this.padlock && !lookBack && t && t.alive) {
         // Target view: sit behind your ship on the line to the target, so both stay in frame
-        const to = this.v3.copy(t!.pos).sub(p.pos).normalize();
-        back.copy(p.pos).addScaledVector(to, -20).addScaledVector(this.v4.set(0, 1, 0).applyQuaternion(p.quat), 6);
-        look.copy(p.pos).lerp(t!.pos, 0.55);
-      } else if (t && t.alive && this.isHostile(t)) {
-        // Lean the view a little towards a nearby target so you can see what it's doing
-        const d = t.pos.distanceTo(p.pos);
-        if (d < 700) look.lerp(t.pos, 0.12 * (1 - d / 700));
+        const to = this.v2.copy(t.pos).sub(p.pos).normalize();
+        back.copy(p.pos).addScaledVector(to, -dist * 0.9).addScaledVector(this.v3.set(0, 1, 0).applyQuaternion(this.camQ), height);
+        look.copy(p.pos).lerp(t.pos, 0.55);
       }
-      const k = 1 - Math.exp(-dt * 9);
-      this.camPos.lerp(back, k);
-      this.camLook.lerp(look, 1 - Math.exp(-dt * 14));
-      this.camUp.lerp(this.rail ? this.v3.copy(this.rail.f.up).multiplyScalar(Math.cos(this.rail.f.bank)).addScaledVector(this.rail.f.right, Math.sin(this.rail.f.bank)) : this.aim.locked ? this.UP : this.v3.set(0, 1, 0).applyQuaternion(p.quat), 1 - Math.exp(-dt * 4)).normalize();
-      fov = this.rail ? 60 + (p.boosting ? 9 : 0) : 68 + (p.boosting ? 14 : 0) + (p.speed - 70) * 0.03;
+      this.camPos.lerp(back, 1 - Math.exp(-dt * 14));
+      this.camLook.lerp(look, 1 - Math.exp(-dt * 16));
+      this.camUp.copy(this.v3.set(0, 1, 0).applyQuaternion(this.camQ));
+      fov = 62 + (p.boosting ? 12 : 0) + Math.max(0, p.speed - HANDLING.cruise) * 0.03;
     }
     this.trauma = Math.max(0, this.trauma - dt * 1.4);
     const sh = this.trauma * this.trauma;
@@ -2939,8 +2939,9 @@ export class Game {
     if (incoming && this.time > this.incomingBeep) { this.incomingBeep = this.time + 0.35; gsfx.lock(); }
     let warning: string | null = null;
     if (this.phase === 'playing' && p.alive) {
-      if (!this.rail && p.pos.distanceTo(this.zoneCenter) > ARENA) warning = this.outOfBoundsT > 2.5 ? 'AUTOPILOT: TURNING BACK' : 'LEAVING THE COMBAT ZONE';
-      else if (this.rail && this.quarry && this.quarry.alive && this.quarry.dying < 0 && !this.actDone && this.rail.lead > 420) warning = this.rail.farT > 0.5 ? `LOSING HIM · BOOST! ${Math.ceil(6 - this.rail.farT)}` : 'HE\u2019S PULLING AWAY · BOOST!';
+      const R = this.route;
+      if (!R && p.pos.distanceTo(this.zoneCenter) > ARENA) warning = this.outOfBoundsT > 2.5 ? 'AUTOPILOT: TURNING BACK' : 'LEAVING THE COMBAT ZONE';
+      else if (R && this.quarry && this.quarry.alive && this.quarry.dying < 0 && !this.actDone && R.dist > 1000) warning = R.farT > 0.5 ? `LOSING HIM · CLOSE IN! ${Math.ceil(ESCAPE_TIME - R.farT)}` : 'HE\u2019S GETTING AWAY · FULL THROTTLE, BOOST!';
       else if (p.hull < p.maxHull * 0.25) warning = this.location === 'relay' ? 'HULL CRITICAL · REPAIR AT THE RELAY' : 'HULL CRITICAL';
     }
     this.store.set({
@@ -2948,7 +2949,7 @@ export class Game {
       boost: Math.round(p.energy * 100), speed: Math.round(p.speed), throttle: Math.round(p.throttle * 20) / 20, missiles: p.missiles, flares: p.flares,
       lock: p.lockT >= 1 ? 'locked' : p.lockT > 0.05 ? 'locking' : 'none', incoming, jammed: this.jamT > 0, repairing: p.repairing, warning, target,
       score: this.score, kills: this.kills, objective: this.objective(), pad: this.pad, padlock: this.padlock,
-      chase: this.rail && this.quarry && this.quarry.alive && this.quarry.dying < 0 && !this.actDone ? { range: clamp((this.rail.lead - 75) / (560 - 75), 0, 1), danger: clamp(this.rail.farT / 6, 0, 1) } : null,
+      chase: this.route && this.quarry && this.quarry.alive && this.quarry.dying < 0 && !this.actDone ? { range: clamp((this.route.dist - 150) / (ESCAPE_DIST - 150), 0, 1), danger: clamp(this.route.farT / ESCAPE_TIME, 0, 1) } : null,
     });
   }
 
@@ -3004,21 +3005,14 @@ export class Game {
       c.beginPath(); c.arc(aim.x, aim.y, 19, Math.PI * 0.75, Math.PI * 0.75 + (p.heat / 100) * Math.PI * 0.5); c.stroke();
       c.lineWidth = 1.5;
     }
-    // Mouse aim: where you're looking (the ship's nose circle swings round to meet it)
-    if (this.aim.locked && !this.rail) {
-      c.strokeStyle = 'rgba(255,255,255,0.75)';
-      c.beginPath(); c.moveTo(W / 2 - 6, H / 2); c.lineTo(W / 2 - 2, H / 2); c.moveTo(W / 2 + 2, H / 2); c.lineTo(W / 2 + 6, H / 2);
-      c.moveTo(W / 2, H / 2 - 6); c.lineTo(W / 2, H / 2 - 2); c.moveTo(W / 2, H / 2 + 2); c.lineTo(W / 2, H / 2 + 6); c.stroke();
-    }
-    // Steering cursor (virtual stick)
-    if (!this.touch && this.input.mouseIn && !this.aim.locked && !this.rail) {
-      const half = Math.min(W, H) / 2;
-      const sx = W / 2 + this.input.stickX * half, sy = H / 2 - this.input.stickY * half;
-      c.strokeStyle = 'rgba(255,255,255,0.55)';
-      c.beginPath(); c.arc(sx, sy, 5, 0, Math.PI * 2); c.stroke();
-      c.strokeStyle = 'rgba(255,255,255,0.12)';
-      c.beginPath(); c.arc(W / 2, H / 2, half * 0.06, 0, Math.PI * 2); c.stroke();
-      c.beginPath(); c.moveTo(W / 2, H / 2); c.lineTo(sx, sy); c.stroke();
+    // Mouse flying: where the stick is (it eases back to the centre)
+    if (this.aim.locked) {
+      const R0 = 26, cx = W / 2, cy = H - (this.touch ? 52 : 70) * 2 - 70;
+      c.strokeStyle = 'rgba(255,255,255,0.18)';
+      c.beginPath(); c.arc(cx, cy, R0, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.moveTo(cx - 4, cy); c.lineTo(cx + 4, cy); c.moveTo(cx, cy - 4); c.lineTo(cx, cy + 4); c.stroke();
+      c.fillStyle = 'rgba(165,243,252,0.85)';
+      c.beginPath(); c.arc(cx + this.mouseStick.x * R0, cy - this.mouseStick.y * R0, 3.5, 0, Math.PI * 2); c.fill();
     }
 
     // Enemy brackets and off-screen arrows
@@ -3219,23 +3213,29 @@ export class Game {
     const b = pad.buttons.map(x => x.pressed || x.value > 0.4);
     const down = (i: number) => b[i] && !this.padPrev[i];
     const dz = (v: number) => (Math.abs(v) < 0.14 ? 0 : v);
+    void dt;
     if (this.phase === 'playing') {
-      const ax = dz(pad.axes[0] ?? 0), ay = dz(pad.axes[1] ?? 0);
-      if (ax || ay || !this.input.mouseIn) { this.input.stickX = ax; this.input.stickY = -ay; }
+      // As GTA V lays out a controller for jets: left stick pitches and rolls (forward dives),
+      // RT is thrust, LT brakes, LB/RB the rudder, the right stick looks around
+      this.input.stickX = dz(pad.axes[0] ?? 0);
+      this.input.stickY = -dz(pad.axes[1] ?? 0);
+      this.input.lookX = dz(pad.axes[2] ?? 0);
+      this.input.lookY = dz(pad.axes[3] ?? 0);
       const k = this.input.keys;
-      if (b[4]) k.add('a'); else k.delete('a');
-      if (b[5]) k.add('d'); else k.delete('d');
-      const ry = dz(pad.axes[3] ?? 0);
-      if (ry) this.player.throttle = clamp(this.player.throttle - ry * dt * 0.8, 0, 1);
-      this.input.firing = !!b[7];
-      this.input.boost = !!b[6];
-      if (down(0)) this.launchPlayerMissile();
-      if (down(1)) this.playerFlares();
-      if (down(2)) this.pickTarget(true);
-      if (down(3)) this.playerRoll(0);
+      if (b[4] !== !!this.padPrev[4]) { if (b[4]) k.add('a'); else k.delete('a'); }
+      if (b[5] !== !!this.padPrev[5]) { if (b[5]) k.add('d'); else k.delete('d'); }
+      if (b[11] !== !!this.padPrev[11]) { if (b[11]) k.add('c'); else k.delete('c'); } // R3: look back
+      this.input.padThrottle = pad.buttons[7]?.value ?? 0;
+      this.input.padBrake = pad.buttons[6]?.value ?? 0;
+      if (b[0] !== !!this.padPrev[0]) this.input.firing = !!b[0]; // A: guns
+      if (b[2] !== !!this.padPrev[2]) this.input.boost = !!b[2]; // X: boost
+      if (down(1)) this.launchPlayerMissile(); // B
+      if (down(3)) this.pickTarget(true); // Y
+      if (down(13)) this.playerFlares(); // d-pad down
+      if (down(12)) this.padlock = !this.padlock; // d-pad up: target view
+      if (down(15)) this.camView = (this.camView + 1) % 3; // d-pad right: camera distance
       if (down(9)) this.togglePause();
       if (down(8)) this.toggleMap();
-      if (down(11) || down(10)) this.padlock = !this.padlock;
     } else {
       if ((this.phase === 'paused' || this.phase === 'map') && (down(9) || down(1))) this.togglePause();
       if (this.phase === 'title' && down(0) && !this.store.get().arriving) this.start(1);

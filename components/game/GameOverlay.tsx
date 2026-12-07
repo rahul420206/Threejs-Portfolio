@@ -7,7 +7,7 @@ import { MapBlip, Snapshot } from './engine/store';
 import { DIFFICULTY, Difficulty } from './engine/upgrades';
 import { ACTS, PREMISE, SPEAKERS, LOCATION_INFO } from './engine/story';
 import { Portrait } from './Portrait';
-import { PLAYER_SHIPS } from './engine/ships';
+import { PLAYER_SHIPS, shipCredits } from './engine/ships';
 import { gsfx } from './engine/audio';
 import { PERSONAL_INFO } from '../../constants';
 import { isMuted, setMuted } from '../../utils/sound';
@@ -153,7 +153,7 @@ const Title = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => voi
         <h1 className="mt-2 text-5xl md:text-8xl font-extrabold tracking-tight text-white leading-none drop-shadow-[0_0_30px_rgba(139,92,246,0.6)]">PERIHELION</h1>
         <p className="mt-1 font-mono text-sm md:text-base tracking-[0.5em] text-fuchsia-300/90">LAST LIGHT</p>
         <p className="mt-4 max-w-xl text-sm md:text-base text-gray-300">{PREMISE}</p>
-        <p className="mt-2 max-w-xl text-xs md:text-sm text-gray-500">Five acts. Free flight anywhere in the combat zone. Dogfight raiders, stop a bomber raid, cripple a dreadnought, and chase its warlord through an asteroid belt.</p>
+        <p className="mt-2 max-w-xl text-xs md:text-sm text-gray-500">Three acts, three chases. Fly free with GTA V-style jet controls and run the thieves down through an asteroid field, a burning nebula and an old mining trench. They're always ahead of you: don't let them get away.</p>
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
           {(Object.keys(DIFFICULTY) as Difficulty[]).map(d => (
@@ -193,12 +193,12 @@ const Title = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => voi
           {s.touch ? (
             <><span>Left thumb: fly</span><span>Right side: fire, missile, boost, flares</span></>
           ) : s.pad ? (
-            <><span className="flex items-center gap-1.5"><Gamepad2 size={13} /> Controller</span><span><Kbd>L-STICK</Kbd> fly</span><span><Kbd>LB/RB</Kbd> roll</span><span><Kbd>RT</Kbd> fire</span><span><Kbd>LT</Kbd> boost</span><span><Kbd>A</Kbd> missile</span><span><Kbd>B</Kbd> flares</span><span><Kbd>X</Kbd> target</span><span><Kbd>R-STICK</Kbd> throttle</span></>
+            <><span className="flex items-center gap-1.5"><Gamepad2 size={13} /> Controller (GTA V jet layout)</span><span><Kbd>L-STICK</Kbd> pitch &amp; roll</span><span><Kbd>RT</Kbd> thrust</span><span><Kbd>LT</Kbd> brake</span><span><Kbd>LB/RB</Kbd> rudder</span><span><Kbd>A</Kbd> guns</span><span><Kbd>B</Kbd> missile</span><span><Kbd>X</Kbd> boost</span><span><Kbd>Y</Kbd> target</span><span><Kbd>D-PAD ↓</Kbd> flares</span><span><Kbd>R-STICK</Kbd> look</span><span><Kbd>R3</Kbd> look back</span></>
           ) : (
-            <><span><Kbd>MOUSE</Kbd> steer</span><span><Kbd>CLICK</Kbd> lasers</span><span><Kbd>RIGHT-CLICK</Kbd>/<Kbd>E</Kbd> missile</span><span><Kbd>W</Kbd>/<Kbd>S</Kbd> throttle</span><span><Kbd>A</Kbd>/<Kbd>D</Kbd> roll</span><span><Kbd>SHIFT</Kbd> boost</span><span><Kbd>F</Kbd> flares</span><span><Kbd>SPACE</Kbd> evasive roll</span><span><Kbd>T</Kbd> target</span><span><Kbd>C</Kbd> hold for target view</span><span><Kbd>M</Kbd> map</span></>
+            <><span className="text-white/55">GTA V jet controls:</span><span><Kbd>MOUSE</Kbd> or <Kbd>↑↓←→</Kbd>/numpad pitch &amp; roll</span><span><Kbd>W</Kbd> thrust</span><span><Kbd>S</Kbd> brake</span><span><Kbd>A</Kbd>/<Kbd>D</Kbd> rudder</span><span><Kbd>SHIFT</Kbd> boost</span><span><Kbd>CLICK</Kbd>/<Kbd>SPACE</Kbd> guns</span><span><Kbd>RIGHT-CLICK</Kbd>/<Kbd>E</Kbd> missile</span><span><Kbd>F</Kbd> flares</span><span><Kbd>T</Kbd> target</span><span><Kbd>R</Kbd> target view</span><span><Kbd>C</Kbd> look back</span><span><Kbd>V</Kbd> camera</span><span><Kbd>I</Kbd> invert pitch ({s.invertPitch ? 'pull back to dive' : 'push forward to dive'})</span><span><Kbd>M</Kbd> map</span></>
           )}
         </div>
-        <p className="mt-4 font-mono text-[10px] tracking-wider text-white/35">Starfighters: Quaternius "Ultimate Spaceships" (CC0). Sound effects: Kenney (CC0). Everything else is generated in code.</p>
+        <p className="mt-4 font-mono text-[10px] tracking-wider text-white/35">Starfighters: {shipCredits().length ? `${shipCredits().join('; ')} (CC-BY 4.0, via Sketchfab) and ` : ''}Quaternius "Ultimate Spaceships" (CC0). Sound effects: Kenney (CC0). Everything else is generated in code.</p>
       </div>
     </motion.div>
   );
@@ -467,8 +467,8 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
         )}
       </div>
 
-      {!s.touch && !s.mouseAim && (
-        <div className="absolute inset-x-0 bottom-44 text-center text-[10px] tracking-[0.25em] text-white/55">CLICK TO FLY WITH THE MOUSE · ESC RELEASES IT</div>
+      {!s.touch && !s.mouseAim && !s.pad && (
+        <div className="absolute inset-x-0 bottom-44 text-center text-[10px] tracking-[0.25em] text-white/55">CLICK TO FLY WITH THE MOUSE (OR USE THE ARROW KEYS) · ESC RELEASES IT</div>
       )}
 
       {/* Ship status */}
@@ -487,8 +487,8 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
         <div className="flex items-center gap-2 text-white/70"><Flame size={12} className="text-amber-300" /> FLARES {!s.touch && <Kbd>F</Kbd>}
           <div className="flex gap-1">{Array.from({ length: s.maxFlares }, (_, i) => <span key={i} className={`h-2.5 w-2.5 rounded-full border ${i < s.flares ? 'bg-amber-300 border-amber-200' : 'border-white/20'}`} />)}</div>
         </div>
-        {!s.touch && <div className="flex items-center gap-2 text-white/60"><Gauge size={12} /> THROTTLE {Math.round(s.throttle * 100)}% · {s.speed} m/s <Kbd>W</Kbd><Kbd>S</Kbd></div>}
-        {!s.touch && s.target && <div className="text-white/45">HOLD <Kbd>C</Kbd> TARGET VIEW · <Kbd>V</Kbd> {s.padlock ? 'ON' : 'TOGGLE'}</div>}
+        {!s.touch && <div className="flex items-center gap-2 text-white/60"><Gauge size={12} /> THROTTLE {Math.round(s.throttle * 100)}% · {s.speed} m/s {!s.pad && <><Kbd>W</Kbd><Kbd>S</Kbd></>}</div>}
+        {!s.touch && !s.pad && <div className="text-white/45"><Kbd>C</Kbd> LOOK BACK · <Kbd>R</Kbd> TARGET VIEW {s.padlock ? 'ON' : ''} · <Kbd>V</Kbd> CAMERA · <Kbd>I</Kbd> {s.invertPitch ? 'PULL BACK TO DIVE' : 'PUSH FORWARD TO DIVE'}</div>}
       </div>
 
       {s.touch && <TouchControls game={game} />}

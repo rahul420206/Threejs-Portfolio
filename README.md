@@ -21,7 +21,7 @@ The background uses the same rock generator as the game (`components/game/engine
 
 Click an asteroid (anywhere on the page, even over the text) to shatter it into tumbling fragments with a dust cloud and an impact flash. The sound is a film-style smash: a real recording of rock breaking apart, layered with a deep cinematic boom and a low sub rumble, through a soft reverb so it rings out instead of cutting off. To use your own sound instead (for example one you downloaded from Pixabay), save it as `public/sounds/asteroid-break.mp3`.
 
-Asteroids are lit by the page: when a rock drifts near violet headings or accents, its edge picks up a violet rim light on the side facing the text (a fresnel rim, the usual technique for this in three.js), fading as it moves away. White text leaves rocks as they are. Stars are drawn at infinity, so a rock always covers them. In hyperspace, rocks whip past with the stars. The first rock comes straight out of the centre of deep space at you.
+Asteroids are lit by the page: when a rock drifts near violet headings or accents, its edge picks up a violet rim light on the side facing the text (a fresnel rim, the usual technique for this in three.js), fading as it moves away. White text leaves rocks as they are. Stars are drawn at infinity, so a rock always covers them. In hyperspace, rocks whip past with the stars. The first rock comes straight out of the centre of deep space at you, with a fly-by whoosh that swells as it closes in, pans with it and drops in pitch as it rushes past (browsers keep sound off until the visitor's first click or key press).
 
 ### ☄️ Comets
 
@@ -33,39 +33,44 @@ Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the ca
 
 **The story (original):** the Lattice Key opens every colony's shields and jump gates. Tonight the relay's own test pilot, **Dax Corren**, steals it and runs to sell it to Warlord **Kael Voss**. You're Nova, with your wingman **Juno Reyes** and **Commander Hale** on the radio. Three acts, each a pursuit, with a hyperspace jump between them (shown on a galaxy route):
 
-1. **The traitor** (Perihelion Relay): Dax bolts in a stolen prototype down the relay's asteroid lane, and raiders drop in to escort him. Bring him down. With his last breath he fires the key off in a courier pod that jumps away.
+1. **The traitor** (Perihelion Relay): Dax bolts in a stolen prototype through the asteroid field off the relay, and raiders drop in to escort him. Bring him down. With his last breath he fires the key off in a courier pod that jumps away.
 2. **The courier** (Cinder Expanse): a gunship tows the pod through a burning nebula and past a dreadnought whose guns open up as you go by. Destroy it, and watch Voss himself swoop in, snatch the key and jump.
 3. **The trench** (Kepler Belt): run Voss down an old mining trench while he drops mines and two Black Talon aces join him. Finish him and bring the key home.
 
-**How it plays** (the pursuit model from Star Fox's on-rails levels, the Star Wars trench run and Ace Combat's chase missions):
-- **The enemy is always ahead of you.** Nothing ever comes up behind you, so you never have to turn round or look back. Escorts fly between you and the target and shoot back over their shoulders.
-- **A route with gentle bends only:** each act's route meanders but never makes a sharp turn (no 90-degree corners). Forward speed is automatic; you slide around the lane to line up shots and dodge. Guide lights down the edges of the lane show the way and your speed.
-- **Keep him in sight:** the target cruises a little faster than you, so he slowly pulls away. **Boost** to close the gap; every rock you hit slows you down. The **range meter** under the target shows how close you are; stay at the far end too long and he escapes.
-- **Asteroids and mines** in the lane: shoot them or fly round them. Four **skill crystals** per act float in the lane; fly through them to refill your shield and missiles.
+**How it plays:**
+- **Free flight with GTA V's jet controls and flight model.** The keys are GTA's: W thrust, S brake, A/D rudder, and the mouse (or the arrow keys, standing in for GTA's numpad) pitches and rolls. Pushing forward dives, as in GTA; press I to invert. The handling follows the fields of GTA V's `handling.meta` flying data: thrust builds while you hold W and winds back to cruise when you let go, roll is quick and the rudder slow, a banked ship turns by itself, the wings level out when you centre the stick, and the ship slides a little in hard turns.
+- **A GTA-style follow camera** sits behind and above you and swings round after the ship with a lag, keeping the horizon level. Hold C to look back, R frames the target, V changes the distance, and the right stick looks around.
+- **The enemy is always ahead of you.** The target and his escorts fly a route with only gentle bends (never a sharp turn) and shoot back over their shoulders, so you never have to turn round. The route is invisible: there are no lanes or guide lights. Fly wherever you like, but the target runs through the thick of the asteroid field, so that's where the chase is.
+- **Keep him in range:** he's faster than your cruise speed and slower than full throttle. Hold W to keep up and **boost** to close in; right on his tail he guns it, so you can't overtake him. Every rock you clip costs you speed. The **range meter** shows how close you are; stay too far back for seven seconds and he escapes.
+- **Asteroids and mines:** shoot them or fly round them. Four **skill crystals** per act float near the route; fly through them to refill your shield and missiles.
 - **Voiced cutscenes and radio:** every line is spoken. Characters tell you what just happened and what to do next. Cutscene lines play clean; in flight they come through a cockpit radio filter with a squelch click. Each character has a **talking hologram portrait** whose mouth moves with their voice.
 - **Hangar:** pick the Striker (interceptor), Challenger (heavy fighter) or Phantom (fastest boost) from the title screen.
 - **Lock-on missiles**, a **lead pip**, gentle aim assist, visible damage (smoke, fire, sparks, death spirals), checkpoints at each act, Cadet/Pilot/Ace difficulty, rank and a local leaderboard.
 
-| | Desktop | Gamepad | Touch |
+| | Desktop (GTA V layout) | Gamepad (GTA V layout) | Touch |
 |---|---|---|---|
-| Move across the lane | Mouse after clicking the game, or arrows / WASD | Left stick | Left thumb drag |
-| Lasers | Hold click | RT | FIRE |
-| Missile (lock first) | Right-click or E | A | MSL |
-| Boost | Shift | LT | BOOST |
-| Flares | F | B | FLARE |
-| Evasive roll | Space | Y | |
-| Next target | T or middle-click | X | TGT |
+| Pitch and roll | Mouse after clicking the game, or arrows / numpad 8-5-4-6 | Left stick | Left thumb drag |
+| Thrust / brake | W / S | RT / LT | |
+| Rudder | A / D | LB / RB | |
+| Boost | Shift | X | BOOST |
+| Guns | Hold click or Space | A | FIRE |
+| Missile (lock first) | Right-click or E | B | MSL |
+| Flares | F | D-pad down | FLARE |
+| Next target | T or middle-click | Y | TGT |
+| Look back / target view / camera | C (hold) / R / V | R3 / D-pad up / D-pad right | VIEW |
+| Invert pitch | I | | |
 | Skip a cutscene | Space or click | | Tap |
 | Map / pause | M / Esc (Esc also releases the mouse) | Back / Start | buttons |
 
 **Assets:**
 - Starfighters from Quaternius' *Ultimate Spaceships* pack and sound effects from Kenney's *Sci-fi Sounds* and *Impact Sounds*, all **CC0** (public domain). Models in `public/models` (OBJ + 1024px textures), sounds in `public/sounds` (AAC).
+- **High-detail starfighters (optional):** `scripts/ship-models.mjs` installs detailed CC-BY 4.0 models from Sketchfab (original designs, credited on the title screen and in `public/models/hd/CREDITS.txt`), slimmed down for the web. Sketchfab only lets signed-in users download, so run it with your own free account's API token: `SKETCHFAB_TOKEN=... node scripts/ship-models.mjs`. Any ship without one keeps its Quaternius model.
 - **Voices** were generated with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), an open-source text-to-speech model under the Apache 2.0 licence: free, no account, no API. The 44 lines are in `public/voice` (AAC, about 1 MB). To change a line, edit `components/game/engine/story.ts` and regenerate the files with [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) using the voice listed in `VOICE_CAST`. A line without a recording still shows as a subtitle.
 - The ISS, Space Shuttle, Hubble and Voyager are from [NASA's 3D Resources](https://science.nasa.gov/3d-resources/) (free to use; NASA doesn't endorse this project). They're Draco-compressed glTF in `public/models/nasa`, decoded with the Draco decoder in `public/draco`.
 - The asteroid smash uses *Rock Breaking* by the Blender Foundation and booms from *Boom Pack 1* by dklon, both [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) from OpenGameArt; attribution is in `public/sounds/CREDITS.txt`.
 - The character portraits, dreadnought, planet, nebula, rocks and effects are drawn in code. Everything loads only when someone opens the game.
 
-**Under the hood:** own Three.js renderer with an HDR pipeline (bloom, lens flare, motion blur, colour grade, ACES); shaders compile in parallel while the page is in hyperspace; endless procedural pursuit routes (smooth heading and climb waves, with straight stretches for set pieces) whose rocks and lights recycle as you fly; voice-overs through a Web Audio radio chain with an analyser driving the lip sync; per-frame HUD (radar, brackets, lead pip) drawn on a 2D canvas so React only re-renders a few times a second; dynamic resolution on slow GPUs.
+**Under the hood:** own Three.js renderer with an HDR pipeline (bloom, lens flare, motion blur, colour grade, ACES); shaders compile in parallel while the page is in hyperspace; endless procedural pursuit routes (smooth heading and climb waves, with straight stretches for set pieces) with an asteroid field that recycles around you as you fly; voice-overs through a Web Audio radio chain with an analyser driving the lip sync; per-frame HUD (radar, brackets, lead pip) drawn on a 2D canvas so React only re-renders a few times a second; dynamic resolution on slow GPUs.
 
 Code: `components/game/engine/Game.ts` (engine, pursuits, cutscenes, locations), `chase.ts` (pursuit routes), `voice.ts` (voice-over playback), `story.ts` (script, cast, voices), `ships.ts` (models + flyable ships), `props.ts` (NASA spacecraft), `fx.ts` (particles, bolts, engine trails), `GameOverlay.tsx` (HUD, cutscene letterbox, hangar, galaxy route), `Portrait.tsx` (hologram portraits).
 

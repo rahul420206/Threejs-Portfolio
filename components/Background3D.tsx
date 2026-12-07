@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { makeRockGeometry, makeRockTextures } from './game/engine/rock';
 import { warpDrive } from './WarpContext';
 import { useGame } from './game/GameContext';
-import { sfx } from '../utils/sound';
+import { flyby, sfx } from '../utils/sound';
 
 // ==========================================
 // HYPERSPACE MODEL
@@ -413,6 +413,10 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
   const spin = useRef(new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.4));
   const limit = useRef(40);
   const gone = useRef(false);
+  // The intro rock comes at you out of deep space with a whoosh that builds as it closes in.
+  // (Browsers keep sound off until the first click or key press; from then on it's heard.)
+  const whoosh = useRef<ReturnType<typeof flyby>>(null);
+  useEffect(() => () => { whoosh.current?.pass(0.3); }, []);
 
   useEffect(() => {
     const m = ref.current;
@@ -451,6 +455,13 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
     m.rotation.x += spin.current.x * dt;
     m.rotation.y += spin.current.y * dt;
     m.rotation.z += spin.current.z * dt;
+    if (intro && (whoosh.current || m.position.z < -5)) { // (wait until it's been placed out in deep space)
+      whoosh.current ??= flyby();
+      const to = m.position.distanceTo(camera.position);
+      const closing = vel.current.z + warpDrive.level * VMAX;
+      whoosh.current?.update(to, closing, THREE.MathUtils.clamp(m.position.x / 1.2, -1, 1));
+      if (m.position.z > camera.position.z - 0.2) whoosh.current?.pass(1.1); // it's gone past: the pitch drops away
+    }
     if (Math.abs(m.position.x) > limit.current || Math.abs(m.position.y) > limit.current || m.position.z > 4) {
       gone.current = true;
       rockRegistry.delete(m);
@@ -462,6 +473,7 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
     if (isUiTarget(e) || gone.current || !ref.current) return;
     e.stopPropagation();
     gone.current = true;
+    whoosh.current?.pass(0.25);
     document.body.style.cursor = '';
     rockRegistry.delete(ref.current);
     onShatter({ pos: ref.current.position.clone(), vel: vel.current.clone(), scale: s });

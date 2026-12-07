@@ -58,7 +58,8 @@ export interface Snapshot {
   hangarPrompt: boolean;
   shipId: string;
   padlock: boolean;
-  mouseAim: boolean; // pointer locked: the ship flies where you look
+  mouseAim: boolean; // pointer locked: the mouse is the flight stick
+  invertPitch: boolean; // pull back to dive (the default, as in GTA, is push forward to dive)
   chase: { range: number; danger: number } | null; // how far ahead the target is (0 close, 1 nearly lost)
 }
 

@@ -47,8 +47,8 @@ export const LINES = {
     ['HALE', 'That’s Dax Corren. He’s running for the asteroid lane. Nova, get after him!'],
     ['JUNO', 'On your wing, Nova. Stay on his tail, and if he pulls away, hit the boost.'],
   ],
-  act1Start: [['JUNO', 'Slide with the mouse or the arrow keys. Hold shift to boost. Just don’t lose him.']],
-  act1Rocks: [['JUNO', 'Rocks ahead! Shoot them or slide round them.']],
+  act1Start: [['JUNO', 'Hold W for thrust and fly with the mouse. Shift is your boost. Just don’t lose him.']],
+  act1Rocks: [['JUNO', 'He’s taking us through the asteroids! Shoot them or fly round them.']],
   act1Escort: [
     ['HALE', 'Two raiders just dropped in ahead of him. Voss sent him an escort.'],
     ['JUNO', 'Take them out, they’re shooting back!'],
@@ -94,7 +94,7 @@ export const LINES = {
     ['VOSS', 'You followed me into the Belt? You’ll smear yourself across these rocks, pilot.'],
     ['JUNO', 'He’s diving into the old mining trench. Stay on him!'],
   ],
-  act3Start: [['HALE', 'Follow the guide lights, and boost whenever he pulls away.']],
+  act3Start: [['HALE', 'Stay with him through the trench. Throttle up, and boost whenever he pulls away.']],
   act3Mines: [['JUNO', 'Mines! Steer around the red lights!']],
   act3Lose: [['HALE', 'He’s pulling away! Close the distance!']],
   act3Aces: [

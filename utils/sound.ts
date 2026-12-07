@@ -103,6 +103,65 @@ export const sweep = (duration: number, volume: number, from: number, to: number
   src.stop(t + duration + 0.05);
 };
 
+// A fly-by whoosh for something rushing at the camera: a rushing-air noise band and a low rumble
+// that swell as it closes in, brighten with its speed, pan with it, and drop in pitch as it passes
+// (the Doppler drop you hear in films). Call update() every frame, pass() when it goes by.
+export const flyby = () => {
+  const ac = getCtx();
+  if (!ac || !master) return null;
+  const t0 = ac.currentTime;
+  const src = ac.createBufferSource();
+  src.buffer = getNoise(ac);
+  src.loop = true;
+  const band = ac.createBiquadFilter();
+  band.type = 'bandpass';
+  band.Q.value = 0.7;
+  band.frequency.value = 220;
+  const air = ac.createGain();
+  air.gain.value = 0;
+  const rumble = ac.createOscillator();
+  rumble.type = 'sine';
+  rumble.frequency.value = 52;
+  const low = ac.createGain();
+  low.gain.value = 0;
+  const pan = ac.createStereoPanner ? ac.createStereoPanner() : null;
+  const out = ac.createGain();
+  out.gain.value = 1;
+  src.connect(band).connect(air).connect(out);
+  rumble.connect(low).connect(out);
+  if (pan) out.connect(pan).connect(master); else out.connect(master);
+  src.start(t0);
+  rumble.start(t0);
+  let done = false;
+  return {
+    /** dist: how far away it is; closing: speed towards the camera; x: -1 (left) .. 1 (right) */
+    update(dist: number, closing: number, x: number) {
+      if (done) return;
+      const t = ac.currentTime;
+      const near = 1 / (1 + (dist / 7) ** 2); // swells steeply in the last few metres
+      const rush = Math.min(1, Math.max(0, closing) / 12);
+      air.gain.setTargetAtTime(0.02 + 0.55 * near * (0.5 + 0.5 * rush), t, 0.06);
+      band.frequency.setTargetAtTime(180 + 1500 * near + 300 * rush, t, 0.06);
+      low.gain.setTargetAtTime(0.35 * near, t, 0.08);
+      rumble.frequency.setTargetAtTime(44 + 30 * near, t, 0.1);
+      pan?.pan.setTargetAtTime(Math.max(-1, Math.min(1, x)), t, 0.05);
+    },
+    /** It went past (or was destroyed): pitch drops and the sound trails off */
+    pass(fade = 0.9) {
+      if (done) return;
+      done = true;
+      const t = ac.currentTime;
+      band.frequency.cancelScheduledValues(t);
+      band.frequency.setValueAtTime(Math.max(band.frequency.value, 200), t);
+      band.frequency.exponentialRampToValueAtTime(110, t + fade);
+      rumble.frequency.setTargetAtTime(30, t, fade / 3);
+      out.gain.setTargetAtTime(0, t, fade / 4);
+      src.stop(t + fade + 0.3);
+      rumble.stop(t + fade + 0.3);
+    },
+  };
+};
+
 // ---------------------------------------------------------------------------
 // Recorded effects: Kenney "Sci-fi Sounds" (CC0), AAC in public/sounds. They load after the first
 // click or key press (browsers only allow audio after a gesture anyway); until then, or if a file
