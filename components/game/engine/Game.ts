@@ -2793,18 +2793,20 @@ export class Game {
           this.flashes.spawn(this.v3, 220, [3, 6, 12], 0.5);
           this.shockwaves.spawn(this.v3, 120, [1, 2, 4], 0.6, this.camera.position);
           gsfx.boost();
+          this.store.set({ location: LOCATION_INFO.cinder.name }); // (the cut is to another star system)
         },
         cam: (t, c) => {
           if (!voss) return;
           voss.pos.addScaledVector(voss.vel, 0.016);
-          c.pos.copy(voss.pos).add(this.v1.set(38 - t * 10, -6 + t * 4, 46 - t * 12));
-          c.look.copy(voss.pos).add(this.v1.set(-10, 2, 10)); c.fov = 40;
+          c.pos.copy(voss.pos).add(this.v1.set(-58 + t * 12, -8 + t * 5, 78 - t * 16));
+          c.look.copy(voss.pos).add(this.v1.set(-14, 2, 6)); c.fov = 42;
         },
       },
     ], () => {
       this.removePod();
       const v = voss as Ship | null;
       if (v) { v.alive = false; this.ships = this.ships.filter(x => x !== v); this.removeShip(v); }
+      this.store.set({ location: LOCATION_INFO[this.location].name });
       this.completeAct([], 0.6);
     });
   }

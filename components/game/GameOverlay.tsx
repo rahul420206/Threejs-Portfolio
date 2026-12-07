@@ -414,7 +414,7 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
   return (
     <motion.div key="flight" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }} className="absolute inset-0 font-mono select-none pointer-events-none">
       {/* Objective */}
-      <div className="absolute top-3 left-3 md:top-5 md:left-5 max-w-[62vw] sm:max-w-sm">
+      <div className={`absolute top-3 left-3 md:top-5 md:left-5 ${s.touch ? 'max-w-[34vw]' : 'max-w-[62vw] sm:max-w-sm'}`}>
         <div className="text-[10px] tracking-[0.3em] text-cyan-300/80">{s.actTitle} <span className="text-white/40">· {s.location.toUpperCase()}</span></div>
         {o && (
           <div className="mt-1.5 rounded-lg border border-white/10 bg-black/45 px-3 py-2 backdrop-blur-sm">
@@ -425,7 +425,7 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
                 {o.timer !== undefined && <span className={o.timer < 30 ? 'text-red-300 animate-pulse' : 'text-orange-200'}>T-{Math.floor(o.timer / 60)}:{String(o.timer % 60).padStart(2, '0')}</span>}
               </div>
             )}
-            {o.bar && (
+            {o.bar && !s.touch && (
               <div className="mt-1.5">
                 <div className="flex justify-between text-[9px] tracking-[0.2em] text-white/60"><span>{o.bar.label}</span><span>{o.bar.value}%</span></div>
                 <div className="mt-0.5 h-1.5 -skew-x-12 overflow-hidden border border-white/15 bg-black/50">
@@ -449,9 +449,9 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
       {/* Radio */}
       <AnimatePresence>
         {s.comms && sp && (
-          <motion.div key={s.comms.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="absolute left-3 md:left-6 top-[176px] md:top-[184px] w-[min(92vw,460px)]">
+          <motion.div key={s.comms.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className={s.touch ? 'absolute bottom-2 left-1/2 -translate-x-1/2 w-[min(44vw,420px)]' : 'absolute left-3 md:left-6 top-[176px] md:top-[184px] w-[min(92vw,460px)]'}>
             <div className="flex items-start gap-3 rounded-xl border bg-black/60 px-3.5 py-2.5 backdrop-blur-md" style={{ borderColor: `${sp.color}55`, boxShadow: `0 0 24px ${sp.color}22` }}>
-              <Portrait speaker={s.comms.speaker} color={sp.color} size={48} />
+              <Portrait speaker={s.comms.speaker} color={sp.color} size={s.touch ? 34 : 48} />
               <div className="min-w-0">
                 <div className="text-[10px] tracking-[0.2em]" style={{ color: sp.color }}>{sp.name.toUpperCase()} <span className="text-white/40">· {sp.role}</span></div>
                 <div className="mt-0.5 text-[12.5px] md:text-sm leading-snug text-gray-100 font-sans">{s.comms.text}</div>
@@ -462,7 +462,7 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
       </AnimatePresence>
 
       {/* Target */}
-      {s.target && (
+      {s.target && !s.touch && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 md:top-5 text-center hidden sm:block">
           <div className={`text-[10px] tracking-[0.3em] ${s.target.hostile ? 'text-red-300' : 'text-green-300'}`}>TARGET {s.lock === 'locked' ? '· LOCKED' : s.lock === 'locking' ? '· LOCKING' : ''}</div>
           <div className="text-sm font-bold text-white">{s.target.name}</div>
@@ -473,7 +473,7 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
 
       {/* Pursuit range: how far ahead the target is. Keep it out of the red */}
       {s.chase && (
-        <div className="absolute left-1/2 top-[86px] md:top-[100px] -translate-x-1/2 w-[min(70vw,260px)] text-center">
+        <div className={`absolute left-1/2 -translate-x-1/2 text-center ${s.touch ? 'top-2 w-[min(30vw,220px)]' : 'top-[86px] md:top-[100px] w-[min(70vw,260px)]'}`}>
           <div className={`text-[9px] tracking-[0.3em] ${s.chase.danger > 0 ? 'text-red-300 animate-pulse' : 'text-white/50'}`}>{s.chase.danger > 0 ? 'LOSING HIM' : 'RANGE'}</div>
           <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-gradient-to-r from-emerald-400/70 via-amber-300/70 to-red-500/80">
             <div className="absolute top-1/2 h-3 w-1 -translate-y-1/2 rounded bg-white shadow-[0_0_6px_white]" style={{ left: `calc(${(s.chase.range * 100).toFixed(1)}% - 2px)` }} />

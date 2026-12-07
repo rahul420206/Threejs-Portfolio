@@ -16,7 +16,7 @@
 // Downloads and unpacked files stay in that folder (or a temporary one), never in the project.
 // CC-BY requires credit: the manifest carries it and the game shows it on its title screen.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -39,7 +39,10 @@ const out = join(root, 'public', 'models', 'hd');
 mkdirSync(raw, { recursive: true });
 mkdirSync(work, { recursive: true });
 mkdirSync(out, { recursive: true });
-const token = process.env.SKETCHFAB_TOKEN;
+// The token can also live in .env.local (git ignores *.local): SKETCHFAB_TOKEN=xxxxxxxx
+const envLocal = join(root, '.env.local');
+const fromFile = existsSync(envLocal) ? (readFileSync(envLocal, 'utf8').match(/^SKETCHFAB_TOKEN\s*=\s*["']?([^"'\s]+)/m)?.[1] ?? '') : '';
+const token = process.env.SKETCHFAB_TOKEN || fromFile;
 const api = (path, auth) => fetch(`https://api.sketchfab.com/v3${path}`, { headers: auth ? { Authorization: `Token ${token}` } : {} });
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit', cwd: root });
 
