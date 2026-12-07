@@ -6,7 +6,8 @@ export type Speaker = 'HALE' | 'JUNO' | 'DAX' | 'VOSS';
 export interface Banner { id: number; title: string; sub?: string; tone: 'info' | 'warn' | 'good' }
 export interface Comms { id: number; speaker: Speaker; text: string }
 export interface Objective { title: string; count?: string; progress?: number; timer?: number; bar?: { label: string; value: number; tone: 'good' | 'warn' | 'boss' } }
-export interface MapBlip { x: number; z: number; kind: 'player' | 'enemy' | 'ally' | 'station' | 'capital' | 'objective' | 'crystal' | 'voss' | 'belt'; heading?: number; r?: number; label?: string }
+// Map contents, in metres from the player (x east, z north). A 'route' blip carries the target's path in `pts`.
+export interface MapBlip { x: number; z: number; kind: 'player' | 'enemy' | 'ally' | 'station' | 'capital' | 'objective' | 'crystal' | 'voss' | 'belt' | 'target' | 'route' | 'mine'; heading?: number; r?: number; label?: string; color?: string; pts?: [number, number][] }
 export interface PlayerShipInfo { id: string; name: string; role: string; blurb: string; stats: { speed: number; agility: number; armor: number; firepower: number } }
 export interface RunResult { score: number; time: number; kills: number; accuracy: number; damage: number; skills: number; rank: string }
 
@@ -59,7 +60,8 @@ export interface Snapshot {
   shipId: string;
   padlock: boolean;
   mouseAim: boolean; // pointer locked: the mouse is the flight stick
-  invertPitch: boolean; // pull back to dive (the default, as in GTA, is push forward to dive)
+  invertPitch: boolean;
+  mouseSens: number; // 1..10 // pull back to dive (the default, as in GTA, is push forward to dive)
   chase: { range: number; danger: number } | null; // how far ahead the target is (0 close, 1 nearly lost)
 }
 

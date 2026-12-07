@@ -67,6 +67,19 @@ const CHASE: ChaseAct[] = [
   { start: LOC_CENTER.cinder.clone().add(new THREE.Vector3(0, 60, -4000)), yaw: 0.3, seed: 23, calm: [[5600, 9800]], walls: 'field', rocks: 46, haze: [0.03, 0.012, 0.008], gap: [320, 460], pace: 180, lost: 'The gunship got the key to Voss.' },
   { start: RAIL_ORIGIN.clone(), yaw: 0, seed: 37, walls: 'canyon', rocks: 95, haze: [0.006, 0.008, 0.02], gap: [200, 320], pace: 184, lost: 'Voss escaped down the trench with the key.' },
 ];
+// Mouse aim: radians of turn per pixel of mouse movement at sensitivity 5 (of 10), and the fastest
+// the mouse can turn the ship (rad/s)
+const MOUSE_RAD_PER_PX = 0.0009;
+const MOUSE_YAW_RATE = 1.35, MOUSE_PITCH_RATE = 1.6;
+const SENS_KEY = 'rm-perihelion-mouse';
+// Boost energy: drains while boosting, refills only slowly (boost crystals top it up)
+const BOOST_DRAIN = 0.26, BOOST_REGEN = 0.045;
+const START_MISSILES = 4, MAX_MISSILES = 6;
+const MISSILE_DMG = 20; // a locked missile takes a good bite out of the target (Dax has about 300)
+// Shots a field rock takes to smash (your guns do 1 a shot): pebbles go in a couple, boulders take a burst
+const rockToughness = (r: number) => 1.5 + r * 0.25;
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+const CLOSEST = 170; // you can close to about this far behind the target; any closer and he guns it
 const ESCAPE_DIST = 1500; // the target is lost if you stay this far back...
 const ESCAPE_TIME = 7; // ...for this long
 
@@ -155,7 +168,19 @@ interface Missile { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3;
 interface Torpedo { kind: 'torpedo'; obj: THREE.Sprite; pos: THREE.Vector3; vel: THREE.Vector3; hp: number; alive: boolean; radius: number; life: number }
 interface Mine { obj: THREE.Object3D; pos: THREE.Vector3; alive: boolean; armed: number }
 interface Flare { pos: THREE.Vector3; vel: THREE.Vector3; life: number; sprite: THREE.Sprite }
-interface Crystal { obj: THREE.Group; pos: THREE.Vector3; skill: string; alive: boolean; label: THREE.Sprite }
+// Power crystals (each named after one of the portfolio's skills). Nothing recharges on its own:
+// what you pick up is what you have.
+type Power = 'shield' | 'hull' | 'boost' | 'missiles';
+interface Crystal { obj: THREE.Group; pos: THREE.Vector3; skill: string; alive: boolean; label: THREE.Sprite; power: Power; act: number }
+const POWERS: Record<Power, { name: string; tint: [number, number, number]; base: number; css: string; label: { fill: string; stroke: string; text: string } }> = {
+  shield: { name: 'SHIELD', tint: [0.6, 2.2, 5], base: 0x1d4ed8, css: '#38bdf8', label: { fill: 'rgba(8,30,70,0.75)', stroke: 'rgba(125,211,252,0.95)', text: '#e0f2fe' } },
+  hull: { name: 'REPAIR', tint: [0.6, 4, 1.2], base: 0x15803d, css: '#4ade80', label: { fill: 'rgba(8,50,24,0.75)', stroke: 'rgba(134,239,172,0.95)', text: '#dcfce7' } },
+  boost: { name: 'BOOST', tint: [4.5, 3.6, 0.6], base: 0xa16207, css: '#facc15', label: { fill: 'rgba(60,45,4,0.75)', stroke: 'rgba(253,224,71,0.95)', text: '#fef9c3' } },
+  missiles: { name: 'MISSILES', tint: [5, 1.8, 0.4], base: 0xc2410c, css: '#fb923c', label: { fill: 'rgba(70,24,4,0.75)', stroke: 'rgba(253,186,116,0.95)', text: '#ffedd5' } },
+};
+// Twelve crystals per act, in this order along the route
+const POWER_ORDER: Power[] = ['shield', 'boost', 'hull', 'missiles', 'shield', 'boost', 'shield', 'hull', 'boost', 'missiles', 'shield', 'hull'];
+const PER_ACT = POWER_ORDER.length;
 interface Rock { pos: THREE.Vector3; r: number }
 
 interface Dread {
@@ -221,7 +246,14 @@ export class Game {
   };
   // stickX/Y: touch or gamepad stick (+y = pushed forward); mouse: a virtual stick that eases back to centre
   private input = { stickX: 0, stickY: 0, firing: false, boost: false, keys: new Set<string>(), mouseIn: false, touchStick: false, padThrottle: 0, padBrake: 0, padFire: false, lookX: 0, lookY: 0 };
-  private mouseStick = { x: 0, y: 0 };
+  private mouseAim = { yaw: 0, pitch: 0 }; // turn the mouse has asked for and the ship hasn't made yet (radians)
+  private aimBank = 0;
+  private aimDist = 450; // where the guns converge (on the target when there is one ahead)
+  private spread = 0;
+  private lockBeep = 0;
+  private hitMark = 0;
+  private mouseSens = 5; // 1..10, set with - and = (remembered)
+  private onTarget = false; // the guns are lined up on the target: the mouse slows down a little (sticky aim)
   private invertPitch = false; // GTA's default: push forward (mouse up, arrow up, numpad 8) to dive
   private camView = 0; // V cycles: close, medium, far
   private camQ = new THREE.Quaternion();
@@ -249,7 +281,7 @@ export class Game {
   private dustPos: Float32Array;
   private protoMissile: THREE.Group;
   private protoMine: THREE.Group;
-  private protoCrystal: THREE.Group;
+  private protoCrystal = {} as Record<Power, THREE.Group>;
   private torpedoMat: THREE.SpriteMaterial;
   private flareMat: THREE.SpriteMaterial;
 
@@ -308,6 +340,7 @@ export class Game {
     dist: number; // distance to the target
     farT: number; nextObs: number;
     walls: THREE.InstancedMesh[]; wallData: Float32Array[]; rockCol: Float32Array[]; // rock x, y, z, radius for collisions
+    rockHp: Float32Array[]; // shots each rock can still take
   } = null;
   private playerTrails: { trail: Ribbon; local: THREE.Vector3 }[] = [];
   private quarry: Ship | null = null; // who you're chasing this act
@@ -389,7 +422,7 @@ export class Game {
     } catch { /* storage unavailable */ }
     let checkpoint = 0;
     try { checkpoint = Number(JSON.parse(localStorage.getItem(SAVE_KEY) || '{}').act) || 0; } catch { /* storage unavailable */ }
-    try { this.invertPitch = localStorage.getItem(INVERT_KEY) === '1'; } catch { /* storage unavailable */ }
+    try { this.invertPitch = localStorage.getItem(INVERT_KEY) === '1'; this.mouseSens = clamp(Number(localStorage.getItem(SENS_KEY)) || 5, 1, 10); } catch { /* storage unavailable */ }
 
     this.store = new Store<Snapshot>({
       phase: 'title', ready: false, arriving: false, touch: this.touch, pad: false, act: 0, actTitle: '', objective: null, comms: null, banner: null,
@@ -397,7 +430,7 @@ export class Game {
       lock: 'none', incoming: false, jammed: false, repairing: false, warning: null, target: null, score: 0, kills: 0, skills: [], totalSkills: 0,
       difficulty: this.difficulty, checkpoint, map: null, failReason: '', result: null, board: loadBoard(), boardPlace: -1, damageTick: 0,
       cutscene: null, location: LOCATION_INFO.relay.name, route: null, hangarPrompt: false, shipId: 'striker', padlock: false, mouseAim: false, chase: null,
-      invertPitch: this.invertPitch,
+      invertPitch: this.invertPitch, mouseSens: this.mouseSens,
     });
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' });
@@ -445,13 +478,8 @@ export class Game {
     this.scene.add(this.station.group);
     this.disposables.push(this.station);
 
-    // Real spacecraft around the zones (NASA models): Hubble and a Shuttle near the relay, an old
-    // Voyager probe drifting at the mouth of the belt corridor
+    // A real spacecraft at the mouth of the belt (NASA's Voyager model)
     if (props) {
-      props.hubble.position.set(430, 110, -300);
-      props.hubble.rotation.set(0.4, 1.1, 0.2);
-      this.scene.add(props.hubble);
-      if (props.shuttle) { props.shuttle.position.set(-230, 30, 190); props.shuttle.rotation.set(-0.2, -0.9, 0.3); this.scene.add(props.shuttle); }
       props.voyager.position.copy(RAIL_ORIGIN).add(new THREE.Vector3(170, 70, 700));
       props.voyager.rotation.set(0.3, 2.2, 0);
       this.scene.add(props.voyager);
@@ -538,30 +566,31 @@ export class Game {
     this.protoMissile.scale.setScalar(2.4);
     this.protoMine = buildMine(assets);
     this.protoMine.scale.setScalar(4);
-    this.protoCrystal = buildCrystal(assets);
-    this.protoCrystal.scale.setScalar(2.2);
+    for (const pw of Object.keys(POWERS) as Power[]) {
+      this.protoCrystal[pw] = buildCrystal(assets, POWERS[pw].tint, POWERS[pw].base);
+      this.protoCrystal[pw].scale.setScalar(2.6);
+    }
     this.torpedoMat = new THREE.SpriteMaterial({ map: assets.glowTex, color: hdr(7, 1.2, 0.4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
     this.flareMat = new THREE.SpriteMaterial({ map: assets.glowTex, color: hdr(8, 6, 3), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
     this.disposables.push(this.torpedoMat, this.flareMat);
 
-    // Skill crystals scattered around the zone: optional, for explorers
+    // Power crystals, each named after a skill: twelve per act, placed along that act's route
     const spots = mulberry(9);
-    const skills = [...opts.skills].sort(() => spots() - 0.5).slice(0, 12);
-    skills.forEach((skill, i) => {
-      const a = (i / skills.length) * Math.PI * 2 + spots() * 0.4;
-      const r = 500 + spots() * 1500;
-      const obj = this.protoCrystal.clone();
-      const loc = (['relay', 'cinder', 'belt'] as LocationId[])[i % 3];
-      obj.position.set(Math.cos(a) * r, rnd(-220, 260), Math.sin(a) * r).add(LOC_CENTER[loc]);
-      const { tex, aspect } = makeLabelTexture(skill);
+    const skills = [...opts.skills].sort(() => spots() - 0.5);
+    for (let i = 0; i < PER_ACT * ACTS.length; i++) {
+      const skill = skills[i % skills.length];
+      const power = POWER_ORDER[i % PER_ACT];
+      const obj = this.protoCrystal[power].clone();
+      const { tex, aspect } = makeLabelTexture(`${POWERS[power].name} · ${skill}`, POWERS[power].label);
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-      label.scale.set(4 * aspect, 4, 1);
-      label.position.y = -6;
+      label.scale.set(3.4 * aspect / 2.6, 3.4 / 2.6, 1);
+      label.position.y = -2.6;
       obj.add(label);
+      obj.visible = false;
       this.scene.add(obj);
-      this.crystals.push({ obj, pos: obj.position, skill, alive: true, label });
+      this.crystals.push({ obj, pos: obj.position, skill, alive: true, label, power, act: Math.floor(i / PER_ACT) + 1 });
       this.disposables.push(tex, label.material);
-    });
+    }
 
     // The Cinder Expanse: walls of glowing gas
     const gasTex = this.assets.glowTex;
@@ -642,7 +671,7 @@ export class Game {
     this.jumpSpool = 0;
     this.score = 0; this.kills = 0; this.shots = 0; this.hits = 0; this.runTime = 0;
     this.skills = [];
-    this.crystals.forEach(c => { c.alive = true; c.obj.visible = true; });
+    this.crystals.forEach(c => { c.alive = true; c.obj.visible = false; });
     this.player.damageTaken = 0;
     this.phase = 'playing';
     this.music.start();
@@ -688,9 +717,15 @@ export class Game {
   setFire(on: boolean) { this.input.firing = on; }
   setBoost(on: boolean) { this.input.boost = on; }
   fireMissile() { this.launchPlayerMissile(); }
-  dropFlares() { this.playerFlares(); }
   cycleTarget() { this.pickTarget(true); }
-  togglePadlock() { this.padlock = !this.padlock; }
+  setMouseSens(v: number) {
+    this.mouseSens = clamp(Math.round(v), 1, 10);
+    try { localStorage.setItem(SENS_KEY, String(this.mouseSens)); } catch { /* storage unavailable */ }
+    this.store.set({ mouseSens: this.mouseSens });
+    this.banner(`MOUSE SPEED ${this.mouseSens}`, '- slower · = faster', 'info', 1.2);
+    gsfx.ui();
+  }
+
   toggleInvert() {
     this.invertPitch = !this.invertPitch;
     try { localStorage.setItem(INVERT_KEY, this.invertPitch ? '1' : '0'); } catch { /* storage unavailable */ }
@@ -751,18 +786,17 @@ export class Game {
     const locked = document.pointerLockElement === this.canvas;
     this.lockChangedAt = performance.now();
     this.aim.locked = locked;
-    this.mouseStick.x = this.mouseStick.y = 0;
+    this.mouseAim.yaw = this.mouseAim.pitch = 0;
     if (!locked && this.phase === 'playing') this.togglePause();
     this.store.set({ mouseAim: locked });
   };
 
   private onPointerMove = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse' || !this.aim.locked || this.phase !== 'playing') return;
-    const m = this.mouseStick;
-    m.x += e.movementX * 0.0055;
-    m.y -= e.movementY * 0.0055; // mouse forward = stick forward
-    const l = Math.hypot(m.x, m.y);
-    if (l > 1) { m.x /= l; m.y /= l; }
+    const k = MOUSE_RAD_PER_PX * Math.pow(1.25, this.mouseSens - 5) * (this.onTarget ? 0.55 : 1);
+    const m = this.mouseAim;
+    m.yaw = clamp(m.yaw + e.movementX * k, -0.35, 0.35); // + = right
+    m.pitch = clamp(m.pitch - e.movementY * k, -0.35, 0.35); // + = nose up (mouse forward)
   };
   private onPointerDown = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse' || this.phase !== 'playing') return;
@@ -783,12 +817,10 @@ export class Game {
     if (!e.repeat) {
       if (this.phase === 'playing') {
         if (k === 'e') this.launchPlayerMissile();
-        if (k === 'f' || k === 'q') this.playerFlares();
         if (k === 't') this.pickTarget(true);
-        if (k === 'r') this.padlock = !this.padlock;
         if (k === 'v') this.camView = (this.camView + 1) % 3;
         if (k === 'i') this.toggleInvert();
-        if (k === 'h' && this.store.get().hangarPrompt) this.openHangar();
+        if (k === '-' || k === '=' || k === '+') this.setMouseSens(this.mouseSens + (k === '-' ? -1 : 1));
         if (k === 'shift') this.input.boost = true;
       }
       if ((k === ' ' || k === 'enter' || k === 'escape') && this.phase === 'cutscene') { e.preventDefault(); this.skipCutscene(); }
@@ -955,7 +987,7 @@ export class Game {
     p.speed = 70; p.throttle = 0.55;
     p.vel.set(0, 0, 1).applyQuaternion(p.quat).multiplyScalar(p.speed);
     p.hull = p.maxHull; p.shield = 100; p.heat = 0; p.overheated = false; p.energy = 1;
-    p.missiles = 6; p.flares = 3; p.alive = true; p.invuln = 2; p.lockT = 0; p.hurtSaid = false;
+    p.missiles = START_MISSILES; p.alive = true; p.invuln = 2; p.lockT = 0; p.hurtSaid = false;
     p.pitchRate = p.rollRate = p.yawRate = 0;
     this.playerRoot.visible = true;
     this.playerInst.mat.color.copy(p.baseColor);
@@ -983,9 +1015,7 @@ export class Game {
     for (const t of this.playerTrails) t.trail.update(this.v4.copy(t.local).applyQuaternion(p.quat).add(p.pos), this.camera.position, 0.35 + power * 0.35);
     this.music.setEngine(clamp((p.speed - 30) / 170, 0, 1));
 
-    // Shields
-    p.shieldDelay -= dt;
-    if (p.shieldDelay <= 0) p.shield = Math.min(100, p.shield + dt * 14);
+    // Shields don't recharge on their own: blue crystals top them up (see updateCrystals)
     p.invuln = Math.max(0, p.invuln - dt);
     this.shieldMat.uniforms.uHit.value = Math.max(0, this.shieldMat.uniforms.uHit.value - dt * 2.5);
     this.shieldMat.uniforms.uTime.value = this.time;
@@ -994,24 +1024,11 @@ export class Game {
     // Weapons
     p.fireCd -= dt;
     p.missileCd -= dt;
-    if (p.missiles < 6 && this.act === 0) p.missiles = 6;
-    p.flareRecharge += dt;
-    if (p.flares < 3 && p.flareRecharge > 14) { p.flares++; p.flareRecharge = 0; }
     const firing = playing && (this.input.firing || keys.has(' ') || keys.has('x'));
-    if (firing && !p.overheated && p.fireCd <= 0) this.firePlayerLaser();
-    if (!firing || p.overheated) p.heat = Math.max(0, p.heat - dt * (p.overheated ? 34 : 46));
-    if (p.overheated && p.heat < 28) p.overheated = false;
+    if (firing && p.fireCd <= 0) this.firePlayerLaser();
 
     // Missile lock on the current target
     this.updateLock(dt);
-
-    // Repairs at the relay
-    p.repairing = playing && this.location === 'relay' && p.pos.distanceTo(STATION_POS) < 260 && p.speed < 70 && (p.hull < p.maxHull || p.missiles < 6);
-    if (p.repairing) {
-      p.hull = Math.min(p.maxHull, p.hull + dt * 9 * this.ship.hullMul);
-      if (p.missiles < 6 && Math.random() < dt * 0.8) p.missiles++;
-      if (Math.random() < dt * 8) this.particles.emit(p.pos.x + rnd(-3, 3), p.pos.y + rnd(-2, 2), p.pos.z + rnd(-3, 3), rnd(-2, 2), rnd(1, 4), rnd(-2, 2), [0.5, 3, 1.4], 0.8, 0.6, 1);
-    }
 
     // Damage you can see
     this.shipDamageFx(p.pos, p.quat, this.playerTemplate.hardpoints, 1 - p.hull / p.maxHull, dt, p, this.playerInst.mat, p.baseColor, 0);
@@ -1030,20 +1047,18 @@ export class Game {
       p.quat.rotateTowards(this.q1, dt * 1.4);
     }
 
-    // Hangar at the relay: swap ships when it's quiet
-    const hangar = playing && this.location === 'relay' && p.pos.distanceTo(STATION_POS) < 340 && p.speed < 85
-      && !this.ships.some(e => e.team === 'enemy' && e.alive && e.pos.distanceTo(p.pos) < 900);
-    if (hangar !== this.store.get().hangarPrompt) this.store.set({ hangarPrompt: hangar });
-
     if (playing && p.hull < p.maxHull * 0.35 && !p.hurtSaid) { p.hurtSaid = true; if (this.location === 'relay' || this.act !== 4) this.say(LINES.playerHurt); }
     if (p.hull > p.maxHull * 0.7) p.hurtSaid = false;
   }
 
   // ===========================================================================
   // Flight: GTA V-style jet handling (see HANDLING). Hold W (or RT) for thrust; let go and the engine
-  // winds back to cruise; S (LT) brakes. The stick (mouse, arrow keys / numpad 8-5-4-6, left stick)
-  // pitches and rolls; A/D (LB/RB) work the weaker rudder. Bank and the ship turns by itself; centre
-  // the stick and the wings roll back level. Pushing forward dives, as in GTA (I inverts it).
+  // winds back to cruise; S (LT) brakes. The arrow keys / numpad 8-5-4-6 and the left stick pitch and
+  // roll as in GTA (pushing forward dives; I inverts it); A/D (LB/RB) work the weaker rudder. Bank and
+  // the ship turns by itself; centre the stick and the wings roll back level.
+  // The mouse aims instead, as in a shooter: moving it turns the nose by an amount in proportion to
+  // how far you moved it, and only that far (within the ship's turn rates), so the ship goes where
+  // you point it and stops there. No drift, no runaway banking, and fine corrections are easy.
   // ===========================================================================
   private fly(dt: number, playing: boolean) {
     const p = this.player, keys = this.input.keys, H = HANDLING;
@@ -1052,15 +1067,14 @@ export class Game {
     const left = this.v3.set(1, 0, 0).applyQuaternion(p.quat); // three's +X is the left wing when the nose points down +Z
     const bank = Math.atan2(left.y, up.y); // + when the right wing is down
     let pitch = 0, roll = 0, yaw = 0, thrust = 0, brake = 0;
-    const m = this.mouseStick;
     if (playing) {
       const k = (...names: string[]) => names.some(n => keys.has(n));
-      let sx = this.input.stickX + m.x, sy = this.input.stickY + m.y;
+      let sx = this.input.stickX, sy = this.input.stickY;
       if (k('arrowleft', '4')) sx = -1;
       if (k('arrowright', '6')) sx = 1;
       if (k('arrowup', '8')) sy = 1;
       if (k('arrowdown', '5')) sy = -1;
-      const dz = (v: number) => (Math.abs(v) < 0.04 ? 0 : clamp(v, -1, 1));
+      const dz = (v: number) => (Math.abs(v) < 0.08 ? 0 : clamp(v, -1, 1));
       roll = dz(sx);
       pitch = dz(sy) * (this.invertPitch ? 1 : -1); // + = nose up
       yaw = (k('d') ? 1 : 0) - (k('a') ? 1 : 0);
@@ -1072,13 +1086,10 @@ export class Game {
       this.m1.lookAt(aim, this.ZERO, this.UP);
       p.quat.rotateTowards(this.q1.setFromRotationMatrix(this.m1), dt * 0.9);
     }
-    // The mouse stick eases back to centre once you stop moving it (GTA's mouse flying)
-    const ease = Math.exp(-dt * 2.6);
-    m.x *= ease; m.y *= ease;
 
     // Speed: thrust builds while held, falls back to cruise when released
     p.boosting = playing && this.input.boost && p.energy > 0.02;
-    p.energy = clamp(p.energy + (p.boosting ? -0.24 : 0.14) * dt, 0, 1);
+    p.energy = clamp(p.energy + (p.boosting ? -BOOST_DRAIN : BOOST_REGEN) * dt, 0, 1);
     const sm = this.ship.speedMul;
     const cutscene = this.phase === 'cutscene';
     const target = this.phase === 'title' ? 14 : this.jumpSpool > 0 ? 300 : cutscene ? H.cruise * (this.flags.down ? 0.6 : 1)
@@ -1096,6 +1107,7 @@ export class Game {
     p.pitchRate += (pitch * H.pitch * auth - p.pitchRate) * kk;
     p.rollRate += (roll * H.roll * auth + level - p.rollRate) * kk;
     p.yawRate += (yaw * H.yaw * auth - p.yawRate) * kk;
+    let aimYawRate = 0;
     if (playing || this.phase === 'title') {
       // Local axes: nose up is negative about X, yaw right negative about Y, roll right positive about Z
       this.q1.setFromEuler(this.euler.set(-p.pitchRate * dt, -p.yawRate * dt, p.rollRate * dt, 'YXZ'));
@@ -1103,6 +1115,23 @@ export class Game {
       // Form lift: banked, the heading swings round towards the low wing
       const lift = -Math.sin(bank) * H.formLift * clamp(up.y * 1.6, 0, 1) * auth;
       p.quat.premultiply(this.q1.setFromAxisAngle(this.UP, lift * dt));
+      // Mouse aim: use up what the mouse asked for, as fast as the ship can turn
+      const ma = this.mouseAim;
+      if (playing && (ma.yaw || ma.pitch)) {
+        const take = 1 - Math.exp(-dt * 14);
+        const dy = clamp(ma.yaw * take, -MOUSE_YAW_RATE * auth * dt, MOUSE_YAW_RATE * auth * dt);
+        const dp = clamp(ma.pitch * take, -MOUSE_PITCH_RATE * auth * dt, MOUSE_PITCH_RATE * auth * dt);
+        ma.yaw -= dy; ma.pitch -= dp;
+        if (Math.abs(ma.yaw) < 1e-4) ma.yaw = 0;
+        if (Math.abs(ma.pitch) < 1e-4) ma.pitch = 0;
+        p.quat.multiply(this.q1.setFromAxisAngle(this.v4.set(1, 0, 0), -dp));
+        // Left/right turns about the world's vertical (so the horizon stays put), unless you're
+        // pointing straight up or down
+        const vertical = Math.abs(this.v4.set(0, 0, 1).applyQuaternion(p.quat).y) > 0.92;
+        if (vertical) p.quat.multiply(this.q1.setFromAxisAngle(this.v4.set(0, 1, 0), -dy));
+        else p.quat.premultiply(this.q1.setFromAxisAngle(this.UP, -dy));
+        aimYawRate = dy / Math.max(dt, 1e-3);
+      }
     }
     p.quat.normalize();
 
@@ -1112,8 +1141,9 @@ export class Game {
     p.pos.addScaledVector(p.vel, dt);
     this.playerRoot.position.copy(p.pos);
     this.playerRoot.quaternion.copy(p.quat);
-    // A touch of extra lean into rudder turns and a nod with pitch (visual only)
-    this.bank.rotation.set(-p.pitchRate * 0.03, 0, p.yawRate * 0.18);
+    // The model leans into mouse turns and rudder, and nods with pitch (visual only)
+    this.aimBank += (clamp(aimYawRate * 0.4, -0.7, 0.7) - this.aimBank) * (1 - Math.exp(-dt * 6));
+    this.bank.rotation.set(-p.pitchRate * 0.03, 0, this.aimBank + p.yawRate * 0.18);
   }
 
   // ===========================================================================
@@ -1142,8 +1172,8 @@ export class Game {
     this.endRoute();
     const path = new ChasePath(cfg.start, cfg.yaw, cfg.seed, cfg.calm);
     this.hazeColor.value.setRGB(cfg.haze[0], cfg.haze[1], cfg.haze[2]);
-    const walls: THREE.InstancedMesh[] = [], wallData: Float32Array[] = [], rockCol: Float32Array[] = [];
-    this.route = { path, cfg, f: newFrame(), s: 0, qs: 320, qSpeed: cfg.pace, dist: 320, farT: 0, nextObs: 700, walls, wallData, rockCol };
+    const walls: THREE.InstancedMesh[] = [], wallData: Float32Array[] = [], rockCol: Float32Array[] = [], rockHp: Float32Array[] = [];
+    this.route = { path, cfg, f: newFrame(), s: 0, qs: 320, qSpeed: cfg.pace, dist: 320, farT: 0, nextObs: 700, walls, wallData, rockCol, rockHp };
     path.frame(0, this.route.f);
     const per = Math.round(cfg.rocks * (this.low ? 0.6 : 1));
     const total = per * this.assets.rockGeos.length;
@@ -1151,10 +1181,12 @@ export class Game {
       const mesh = new THREE.InstancedMesh(geo, this.corridorMat(), per);
       mesh.frustumCulled = false;
       const data = new Float32Array(per * 4); // along, angle, radius, scale
-      for (let i = 0; i < per; i++) this.fieldSpot(data, i * 4, ((i * this.assets.rockGeos.length + m) / total) * FIELD_LEN - 300);
+      const hp = new Float32Array(per);
+      for (let i = 0; i < per; i++) { this.fieldSpot(data, i * 4, ((i * this.assets.rockGeos.length + m) / total) * FIELD_LEN - 300); hp[i] = rockToughness(data[i * 4 + 3]); }
       walls.push(mesh);
       wallData.push(data);
       rockCol.push(new Float32Array(per * 4));
+      rockHp.push(hp);
       this.scene.add(mesh);
     });
     this.layoutField(true);
@@ -1175,7 +1207,7 @@ export class Game {
       let changed = all;
       for (let i = 0; i < mesh.count; i++) {
         const k = i * 4;
-        if (d[k] < R.s - 300) { this.fieldSpot(d, k, d[k] + FIELD_LEN); changed = true; }
+        if (d[k] < R.s - 300) { this.fieldSpot(d, k, d[k] + FIELD_LEN); R.rockHp[m][i] = rockToughness(d[k + 3]); changed = true; }
         else if (!all) continue;
         const ang = d[k + 1], r = d[k + 2];
         R.path.point(d[k], Math.cos(ang) * r, Math.sin(ang) * r * 0.62, o.position);
@@ -1222,9 +1254,9 @@ export class Game {
       R.dist = q.pos.distanceTo(p.pos);
       const gap = R.qs - R.s;
       let v = R.cfg.pace;
-      if (gap < 260) v = Math.max(v, p.speed + (260 - gap) * 0.9);
+      if (gap < CLOSEST) v = Math.max(v, p.speed + (CLOSEST - gap) * 0.9);
       else if (gap > 700) v -= Math.min(40, (gap - 700) * 0.06);
-      if (!playing) v = gap < 320 ? Math.max(R.cfg.pace, p.speed + 25) : p.speed;
+      if (!playing) v = gap < 300 ? Math.max(R.cfg.pace, p.speed + 25) : p.speed;
       R.qSpeed += (v - R.qSpeed) * (1 - Math.exp(-dt * 1.5));
       R.qs += R.qSpeed * dt;
       if (playing && !this.actDone) R.farT = R.dist > ESCAPE_DIST ? R.farT + dt : Math.max(0, R.farT - dt * 2);
@@ -1277,23 +1309,21 @@ export class Game {
     this.pod = null;
   }
 
+  // Guns: hold to fire, as long as you like. Both cannons converge on the crosshair (at the target's
+  // range when it's ahead), with a little aim assist onto the lead pip.
   private firePlayerLaser() {
     const p = this.player;
     p.fireCd = 0.085;
-    p.heat += 5.2 * this.ship.heatMul;
-    if (p.heat >= 100) { p.heat = 100; p.overheated = true; gsfx.warning(); }
     const t = this.playerTemplate;
     const m = t.muzzles[p.muzzle++ % 2];
     const origin = this.v1.copy(m).applyQuaternion(p.quat).add(p.pos);
-    const dir = this.v2.set(0, 0, 1).applyQuaternion(p.quat);
-    // Gentle aim assist towards the lead pip
+    const dir = this.v2.set(0, 0, this.aimDist).applyQuaternion(p.quat).add(p.pos).sub(origin).normalize();
     const tg = this.target;
     if (tg && this.isHostile(tg) && tg.alive) {
       const lead = this.leadPoint(tg, this.v3);
       const want = this.v4.copy(lead).sub(origin).normalize();
-      const ang = dir.angleTo(want);
-      const assist = THREE.MathUtils.degToRad(this.touch ? 9 : 6);
-      if (ang < assist) dir.copy(want);
+      const assist = THREE.MathUtils.degToRad(this.touch ? 8 : 4);
+      if (dir.angleTo(want) < assist) dir.copy(want);
     }
     const v = this.v3.copy(dir).multiplyScalar(BOLT_SPEED).add(p.vel);
     this.playerBolts.spawn(origin, v, 1.6, this.ship.damage);
@@ -1301,44 +1331,44 @@ export class Game {
     if (this.shots % 2 === 0) gsfx.laser();
   }
 
+  // Missiles: hold the target in the crosshair and the lock builds (a tightening box and a rising
+  // tone, as in GTA); fire once it's LOCKED and the missile chases it down. Fired without a lock, it
+  // just flies straight.
   private launchPlayerMissile() {
     const p = this.player;
-    if (this.phase !== 'playing' || !p.alive || p.missiles <= 0 || p.missileCd > 0) return;
+    if (this.phase !== 'playing' || !p.alive || p.missileCd > 0) return;
+    if (p.missiles <= 0) { gsfx.ui(); this.banner('NO MISSILES', 'Fly through orange crystals to reload', 'warn', 1.6); return; }
     p.missiles--;
-    p.missileCd = 0.5;
+    p.missileCd = 0.45;
     const locked = p.lockT >= 1 && this.target && this.target.alive ? this.target : null;
-    this.spawnMissile(this.v1.set(rnd(-1, 1), -1.2, 2).applyQuaternion(p.quat).add(p.pos), this.v2.set(0, 0, 1).applyQuaternion(p.quat).multiplyScalar(p.speed + 30), locked, 'ally');
+    const dir = this.v2.set(0, 0, 1).applyQuaternion(p.quat);
+    this.spawnMissile(this.v1.set(rnd(-1, 1), -1.2, 2).applyQuaternion(p.quat).add(p.pos), dir.multiplyScalar(p.speed + 60), locked, 'ally');
     gsfx.missile();
-    if (locked && locked.kind !== 'core' && locked.kind !== 'turret' && locked.kind !== 'station' && locked.kind !== 'torpedo') {
-      const s = locked as Ship;
-      // Good pilots pop flares
-      if (s.flares > 0 && Math.random() < s.spec.evasive * 0.6) {
-        s.flares--;
-        window.setTimeout(() => { if (s.alive) this.spawnFlares(s.pos, s.vel, 'enemy'); }, 400 + Math.random() * 500);
-      }
-    }
-  }
-
-  private playerFlares() {
-    const p = this.player;
-    if (this.phase !== 'playing' || !p.alive || p.flares <= 0) return;
-    p.flares--;
-    p.flareRecharge = 0;
-    this.spawnFlares(p.pos, p.vel, 'ally');
-    gsfx.roll();
+    if (locked) p.lockT = 0.35; // re-lock for the next one
   }
 
   private updateLock(dt: number) {
     const p = this.player;
     if (!this.target || !this.target.alive || !this.isHostile(this.target)) this.pickTarget(false);
     const t = this.target;
-    if (!t) { p.lockT = 0; return; }
+    const fwd = this.v4.set(0, 0, 1).applyQuaternion(p.quat);
+    let conv = 450;
+    this.onTarget = false;
+    if (!t) { p.lockT = 0; this.aimDist += (conv - this.aimDist) * (1 - Math.exp(-dt * 4)); return; }
     const to = this.v3.copy(t.pos).sub(p.pos);
     const d = to.length();
-    const ang = this.v4.set(0, 0, 1).applyQuaternion(p.quat).angleTo(to);
+    const ang = fwd.angleTo(to);
+    // Guns converge at the target's range while it's roughly ahead
+    if (this.isHostile(t) && ang < 0.45 && d < 1200) conv = clamp(d, 120, 1200);
+    this.aimDist += (conv - this.aimDist) * (1 - Math.exp(-dt * 4));
+    // On target: the lead point sits inside the crosshair
+    const lead = this.leadPoint(t, this.v3);
+    const leadAng = fwd.angleTo(lead.sub(p.pos));
+    this.onTarget = this.isHostile(t) && leadAng < THREE.MathUtils.degToRad(2.5) && d < 1200;
     const before = p.lockT;
-    if (this.isHostile(t) && d < 1100 && ang < THREE.MathUtils.degToRad(16)) p.lockT = Math.min(1, p.lockT + dt / 1.1);
-    else p.lockT = Math.max(0, p.lockT - dt * 1.5);
+    if (this.isHostile(t) && d < 1300 && ang < THREE.MathUtils.degToRad(12)) p.lockT = Math.min(1, p.lockT + dt / 1.2);
+    else p.lockT = Math.max(0, p.lockT - dt * 1.2);
+    if (p.lockT > 0 && p.lockT < 1) { this.lockBeep -= dt; if (this.lockBeep <= 0) { this.lockBeep = 0.32 - p.lockT * 0.2; gsfx.ui(); } }
     if (before < 1 && p.lockT >= 1) gsfx.lock();
   }
 
@@ -1442,6 +1472,28 @@ export class Game {
     window.setTimeout(() => this.fail('Your fighter was destroyed.'), 2200);
   }
 
+  // A field rock is smashed (shot or rammed): it bursts into tumbling chunks and dust and is gone
+  // until the field recycles it far ahead
+  private breakFieldRock(mi: number, i: number) {
+    const R = this.route;
+    if (!R) return;
+    const col = R.rockCol[mi], k = i * 4, r = col[k + 3];
+    if (r <= 0) return;
+    const at = this.v4.set(col[k], col[k + 1], col[k + 2]);
+    const size = clamp(r / 22, 0.4, 3);
+    this.debris.burst(at, Math.round(clamp(r * 0.8, 6, 34)), 14 + r * 0.7, clamp(r * 0.16, 0.6, 6), [0.62, 0.54, 0.48]);
+    this.particles.burst(at, Math.round(16 + size * 20), 10 + r * 0.5, SMOKE, 2 + r * 0.25, 1.6, { grow: 2, drag: 1.4 });
+    this.particles.burst(at, Math.round(10 + size * 10), 30 + r, SPARKS, 0.5, 0.5, { drag: 1 });
+    this.flashes.spawn(at, 6 + r * 0.6, [2.4, 1.6, 1.0], 0.2);
+    this.trauma = Math.min(1, this.trauma + clamp(0.25 - at.distanceTo(this.player.pos) / 2000, 0, 0.25) * size);
+    gsfx.rock(Math.min(3, 0.8 + size));
+    col[k + 3] = 0;
+    R.wallData[mi][k + 3] = 0;
+    R.walls[mi].setMatrixAt(i, HIDDEN);
+    R.walls[mi].instanceMatrix.needsUpdate = true;
+    this.addScore(Math.round(10 + r), at);
+  }
+
   private collidePlayerWorld(dt: number) {
     const p = this.player;
     const hit = (normal: THREE.Vector3, severity: number) => {
@@ -1457,14 +1509,21 @@ export class Game {
     const R = this.route;
     if (R) {
       const pr = this.playerTemplate.radius * 0.55;
-      for (const col of R.rockCol) {
+      for (let mi = 0; mi < R.rockCol.length; mi++) {
+        const col = R.rockCol[mi];
         for (let k = 0; k < col.length; k += 4) {
-          const dx = p.pos.x - col[k], dy = p.pos.y - col[k + 1], dz = p.pos.z - col[k + 2], rr = col[k + 3] + pr;
+          const r = col[k + 3];
+          if (r <= 0) continue;
+          const dx = p.pos.x - col[k], dy = p.pos.y - col[k + 1], dz = p.pos.z - col[k + 2], rr = r + pr;
           if (dx * dx + dy * dy + dz * dz > rr * rr) continue;
-          const n = this.v1.set(dx, dy, dz).normalize();
-          p.pos.set(col[k], col[k + 1], col[k + 2]).addScaledVector(n, rr + 2); // out to the surface
-          hit(n, 10 + p.speed * 0.07);
-          p.invuln = Math.max(p.invuln, 0.6);
+          // Ram a rock and it shatters, but it hurts (more the bigger it is) and costs you speed
+          const severity = 6 + r * 0.35 + p.speed * 0.05;
+          this.damagePlayer(severity, this.v3.set(col[k], col[k + 1], col[k + 2]));
+          p.speed *= r < 40 ? 0.6 : 0.4;
+          p.vel.multiplyScalar(r < 40 ? 0.6 : 0.4);
+          this.trauma = Math.min(1, this.trauma + 0.5 + r * 0.008);
+          this.breakFieldRock(mi, k / 4);
+          p.invuln = Math.max(p.invuln, 0.5);
           this.flags.bumped = 1;
           return;
         }
@@ -1799,7 +1858,7 @@ export class Game {
       s.fireCd -= dt;
       if (s.fireCd <= 0 && s.pos.distanceTo(p.pos) < 900) {
         s.fireCd = (isTarget ? rnd(1.8, 3.0) : rnd(1.4, 2.6)) / this.diff.fire;
-        for (let i = 0; i < (isTarget ? 2 : 1); i++) this.turretShot(s.pos, this.playerTarget(), s.spec.dmg * 1.1, isTarget ? 0.045 : 0.065, 0);
+        for (let i = 0; i < (isTarget ? 2 : 1); i++) this.turretShot(s.pos, this.playerTarget(), s.spec.dmg * 0.8, isTarget ? 0.045 : 0.065, 0);
         gsfx.enemyShot();
       }
       s.missileCd -= dt;
@@ -1911,27 +1970,27 @@ export class Game {
     const obj = this.protoMissile.clone();
     obj.position.copy(pos);
     this.scene.add(obj);
-    this.missiles.push({ obj, pos: obj.position, vel: vel.clone(), target, life: team === 'ally' ? 5 : 7, team, decoyed: false });
+    this.missiles.push({ obj, pos: obj.position, vel: vel.clone(), target, life: team === 'ally' ? 4 : 7, team, decoyed: false });
   }
 
   private updateMissiles(dt: number) {
     for (const m of this.missiles) {
       m.life -= dt;
-      const speed = m.team === 'ally' ? 260 : 175;
-      const turn = m.team === 'ally' ? 3.4 : 2.0;
-      // Flares pull missiles off
-      if (!m.decoyed) {
-        for (const f of this.flares) {
-          if (f.pos.distanceTo(m.pos) < 260 && Math.random() < dt * 4) { m.target = { kind: 'station', pos: f.pos, radius: 2, alive: true } as Target; m.decoyed = true; break; }
-        }
-      }
+      // Yours are much faster than anything out here, so a locked missile always catches its target
+      const speed = m.team === 'ally' ? Math.max(460, this.player.speed + 240) : 175;
+      const turn = m.team === 'ally' ? 6 : 2.0;
       const fwd = this.v1.copy(m.vel).normalize();
       if (m.target && m.target.alive) {
-        const want = this.v2.copy(m.target.pos).sub(m.pos).normalize();
+        // Lead the target: head for where it will be when the missile gets there
+        const tv = (m.target as { vel?: THREE.Vector3 }).vel;
+        const eta = m.target.pos.distanceTo(m.pos) / Math.max(200, m.vel.length());
+        const want = this.v2.copy(m.target.pos);
+        if (tv) want.addScaledVector(tv, Math.min(eta, 1.5));
+        want.sub(m.pos).normalize();
         const ang = fwd.angleTo(want);
         if (ang > 1e-4) fwd.lerp(want, Math.min(1, (turn * dt) / ang)).normalize();
       }
-      m.vel.copy(fwd).multiplyScalar(Math.min(speed, m.vel.length() + 300 * dt));
+      m.vel.copy(fwd).multiplyScalar(Math.min(speed, m.vel.length() + (m.team === 'ally' ? 700 : 300) * dt));
       m.pos.addScaledVector(m.vel, dt);
       m.obj.lookAt(this.v2.copy(m.pos).add(m.vel));
       this.particles.emit(m.pos.x, m.pos.y, m.pos.z, rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), [7, 3.5, 1.2], 1.6, 0.3, 1, 0.6, true);
@@ -1939,7 +1998,7 @@ export class Game {
       // Hits
       if (m.team === 'ally') {
         for (const t of this.hostiles()) {
-          if (t.pos.distanceTo(m.pos) < t.radius + 4) { this.hitTarget(t, 10, m.pos, true); m.life = 0; break; }
+          if (t.pos.distanceTo(m.pos) < t.radius + 5) { this.hitTarget(t, MISSILE_DMG, m.pos, true); this.hitMark = 1; m.life = 0; break; }
         }
       } else if (this.player.alive && m.pos.distanceTo(this.player.pos) < 6) {
         this.damagePlayer(24, m.pos);
@@ -1997,7 +2056,7 @@ export class Game {
       if (m.armed <= 0 && this.player.alive && m.pos.distanceTo(this.player.pos) < 26) {
         m.alive = false;
         this.explode(m.pos, 2.2, 'fire');
-        this.damagePlayer(26, m.pos);
+        this.damagePlayer(18, m.pos);
       }
     }
     this.mines = this.mines.filter(m => { if (m.alive && this.mines.length < 40) return true; this.scene.remove(m.obj); return false; });
@@ -2026,20 +2085,26 @@ export class Game {
   }
 
   private updateCrystals(dt: number) {
+    const p = this.player;
     for (const c of this.crystals) {
       if (!c.alive || !c.obj.visible) continue;
       c.obj.rotation.y += dt * 0.8;
-      if (this.phase === 'playing' && this.player.alive && c.pos.distanceTo(this.player.pos) < 18) {
-        c.alive = false;
-        c.obj.visible = false;
-        this.skills = [...this.skills, c.skill];
-        this.player.shield = 100;
-        this.player.missiles = Math.min(6, this.player.missiles + 2);
-        this.explode(c.pos, 1, 'crystal');
-        this.addScore(250, c.pos, `+250 ${c.skill}`);
-        gsfx.pickup();
-        this.store.set({ skills: this.skills });
+      if (this.phase !== 'playing' || !p.alive || c.pos.distanceTo(p.pos) > 30) continue;
+      c.alive = false;
+      c.obj.visible = false;
+      this.skills = [...this.skills, c.skill];
+      let gain = '';
+      switch (c.power) {
+        case 'shield': p.shield = Math.min(100, p.shield + 40); gain = '+40 SHIELD'; break;
+        case 'hull': p.hull = Math.min(p.maxHull, p.hull + 30 * this.ship.hullMul); gain = '+30 HULL'; break;
+        case 'boost': p.energy = Math.min(1, p.energy + 0.6); gain = '+60 BOOST'; break;
+        case 'missiles': p.missiles = Math.min(MAX_MISSILES, p.missiles + 2); gain = '+2 MISSILES'; break;
       }
+      this.explode(c.pos, 1, 'crystal');
+      this.score += Math.round(150 * this.diff.score);
+      this.popup(c.pos, `${gain} · ${c.skill}`, POWERS[c.power].css);
+      gsfx.pickup();
+      this.store.set({ skills: this.skills });
     }
   }
 
@@ -2066,6 +2131,7 @@ export class Game {
           this.hitTarget(t, B.dmg[i], this.v1, false);
           B.kill(i);
           this.hits++;
+          if (!(t as unknown as Hazard).spin) this.hitMark = 1;
           break;
         }
       }
@@ -2073,6 +2139,39 @@ export class Game {
       if (B.life[i] > 0 && Math.abs(B.pos[k] - BELT_C.x) < BELT_R + BELT_T && Math.abs(B.pos[k + 2] - BELT_C.z) < BELT_R + BELT_T) {
         this.v1.set(B.pos[k], B.pos[k + 1], B.pos[k + 2]);
         for (const r of this.rocks) if (r.r > 6 && this.v1.distanceTo(r.pos) < r.r) { this.particles.burst(this.v1, 5, 14, SPARKS, 0.4, 0.3, { drag: 1 }); B.kill(i); break; }
+      }
+    }
+    // ...and against the asteroid field ahead: shoot a way through
+    const R = this.route;
+    if (R) {
+      const p0 = this.player.pos;
+      const near: [number, number][] = [];
+      const fwd = this.v2.set(0, 0, 1).applyQuaternion(this.player.quat);
+      for (let mi = 0; mi < R.rockCol.length; mi++) {
+        const col = R.rockCol[mi];
+        for (let k = 0; k < col.length; k += 4) {
+          if (col[k + 3] <= 0) continue;
+          const dx = col[k] - p0.x, dy = col[k + 1] - p0.y, dz = col[k + 2] - p0.z;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < 1300 * 1300 && dx * fwd.x + dy * fwd.y + dz * fwd.z > -col[k + 3]) near.push([mi, k]);
+        }
+      }
+      for (let i = 0; i < B.max && near.length; i++) {
+        if (B.life[i] <= 0) continue;
+        const k = i * 3;
+        for (const [mi, rk] of near) {
+          const col = R.rockCol[mi];
+          if (col[rk + 3] <= 0) continue;
+          this.v3.set(col[rk], col[rk + 1], col[rk + 2]);
+          if (this.segDist(B.prev[k], B.prev[k + 1], B.prev[k + 2], B.pos[k], B.pos[k + 1], B.pos[k + 2], this.v3) > col[rk + 3]) continue;
+          this.v1.set(B.pos[k], B.pos[k + 1], B.pos[k + 2]);
+          this.particles.burst(this.v1, 6, 18, SPARKS, 0.4, 0.3, { drag: 1 });
+          const hp = R.rockHp[mi];
+          hp[rk / 4] -= B.dmg[i];
+          B.kill(i);
+          if (hp[rk / 4] <= 0) this.breakFieldRock(mi, rk / 4);
+          break;
+        }
       }
     }
     // Enemy bolts against the player and Juno
@@ -2300,14 +2399,52 @@ export class Game {
     const fwdOf = (sh: Ship, out: THREE.Vector3) => out.set(0, 0, 1).applyQuaternion(sh.quat);
     switch (n) {
       case 1: {
-        // The traitor: Dax Corren bolts from the relay in the stolen Phantom prototype
+        // The traitor: Dax Corren breaks out of the relay's vault bay in the stolen Phantom, with the
+        // Lattice Key (the glowing capsule slung under his ship), and streaks off for the asteroids
         const dax = this.spawnChaser('phantom', 'target');
-        dax.hp = dax.maxHp = Math.round(120 * this.diff.hp);
+        dax.hp = dax.maxHp = Math.round(300 * this.diff.hp);
+        const key = glowSprite(this.assets, hdr(1.2, 3.2, 5.5), 6);
+        key.position.set(0, -this.lib.phantom.length * 0.12, -this.lib.phantom.length * 0.15);
+        dax.obj.add(key);
         this.quarry = dax;
+        const bay = new THREE.Vector3(55, -12, 85); // the vault bay on the relay
+        let alarm = -1, blast = 0, shots = 0;
         intro.push(
-          { dur: 4.4, line: LINES.act1Intro[0], cam: (t, c) => { const a = 0.35 + t * 0.4; c.pos.set(Math.sin(a) * 560, 150 + t * 30, Math.cos(a) * 560); c.look.set(0, 10, 60); c.fov = 46; } },
-          { dur: 3.6, line: LINES.act1Intro[1], cam: (t, c) => { c.pos.copy(dax.pos).add(this.v3.set(15 - t * 8, 5, -24 + t * 4).applyQuaternion(dax.quat)); c.look.copy(dax.pos).addScaledVector(fwdOf(dax, this.v4), 50); c.fov = 50; } },
-          { dur: 4.2, line: LINES.act1Intro[2], cam: (t, c) => { c.pos.set(8, 2.5, 30 - t * 18).applyQuaternion(p.quat).add(p.pos); c.look.copy(p.pos); c.fov = 50; } },
+          {
+            // The breach: an explosion tears open the vault, and the relay's alarms flash red
+            dur: 4.4, line: LINES.act1Intro[0],
+            start: () => { this.explode(bay, 3.2, 'fire'); this.explode(this.v1.copy(bay).add(this.v2.set(-25, 18, -10)), 1.8, 'fire'); this.trauma = 0.3; },
+            cam: (t, c) => {
+              const a = 0.75 + t * 0.35; c.pos.set(Math.sin(a) * 330, 70 + t * 20, Math.cos(a) * 330); c.look.lerpVectors(STATION_POS, bay, 0.6); c.fov = 44;
+              const beat = Math.floor(t * 7);
+              if (beat !== alarm) { alarm = beat; if (beat % 2 === 0) this.light(this.v1.copy(bay).add(this.v2.set(0, 30, 0)), 14000, 0xff2a2a); }
+              if (t > 0.55 && blast === 0) { blast = 1; this.explode(this.v1.copy(bay).add(this.v2.set(20, -8, 25)), 2.2, 'fire'); }
+            },
+          },
+          {
+            // Dax blasts out of the bay with the key and streaks past you
+            dur: 3.8, line: LINES.act1Intro[1],
+            start: () => { this.setState(dax, 'scripted'); dax.pos.copy(bay); this.explode(bay, 2.4, 'fire'); },
+            cam: (t, c) => {
+              const goal = R.path.point(R.qs, 0, 0, this.v3);
+              const e = t * t * (3 - 2 * t);
+              dax.pos.lerpVectors(bay, goal, e * 0.9);
+              this.m1.lookAt(this.v4.copy(goal).sub(bay).normalize(), this.ZERO, this.UP);
+              dax.quat.setFromRotationMatrix(this.m1);
+              // he snaps a couple of shots back at the relay as he goes
+              if (t > 0.18 && shots < 2 && t > 0.18 + shots * 0.12) { shots++; this.enemyBolts.spawn(this.v2.copy(dax.pos), this.v4.copy(bay).sub(dax.pos).normalize().multiplyScalar(500), 1, 0); gsfx.enemyShot(); }
+              const fwd = fwdOf(dax, this.v4);
+              const right = this.v2.crossVectors(fwd, this.UP).normalize();
+              c.pos.copy(dax.pos).addScaledVector(right, 22).addScaledVector(fwd, 6 - t * 18).add(this.v1.set(0, 7, 0));
+              c.look.copy(dax.pos).addScaledVector(fwd, 20); c.fov = 52;
+            },
+          },
+          {
+            // ...and dives for the asteroid field
+            dur: 4.2, line: LINES.act1Intro[2],
+            start: () => this.setState(dax, 'chase'),
+            cam: (t, c) => { const fwd = fwdOf(dax, this.v4); c.pos.copy(dax.pos).addScaledVector(fwd, -48 + t * 10).add(this.v1.set(0, 13, 0)); c.look.copy(dax.pos).addScaledVector(fwd, 220); c.fov = 52; },
+          },
           { dur: 3.8, line: LINES.act1Intro[3], cam: (t, c) => { c.pos.set(-5, 4.5, -22).applyQuaternion(p.quat).add(p.pos); c.look.copy(dax.pos); c.fov = 56 - t * 4; } },
         );
         break;
@@ -2316,7 +2453,7 @@ export class Game {
         // The courier: a gunship tows the key's pod through the Armada fleet, past a dreadnought
         const gs = this.spawnChaser('bomber', 'target');
         gs.spec = { ...gs.spec, name: 'ARMADA GUNSHIP · KEY IN TOW' };
-        gs.hp = gs.maxHp = Math.round(150 * this.diff.hp);
+        gs.hp = gs.maxHp = Math.round(360 * this.diff.hp);
         const pod = glowSprite(this.assets, hdr(1.2, 3.2, 5), 7);
         pod.position.set(0, -1.5, -this.lib.bomber.length * 0.75);
         gs.obj.add(pod);
@@ -2334,7 +2471,7 @@ export class Game {
       case 3: {
         // The trench: Voss himself, with the key
         const v = this.spawnChaser('voss', 'target');
-        v.hp = v.maxHp = Math.round(170 * this.diff.hp);
+        v.hp = v.maxHp = Math.round(420 * this.diff.hp);
         this.quarry = v;
         intro.push(
           { dur: 4.4, line: LINES.act3Intro[0], cam: (t, c) => { c.pos.copy(v.pos).add(this.v3.set(-14 + t * 6, 7, -34).applyQuaternion(v.quat)); c.look.copy(v.pos).addScaledVector(fwdOf(v, this.v4), 70); c.fov = 55; } },
@@ -2344,12 +2481,18 @@ export class Game {
       }
     }
     this.target = this.quarry;
-    // Skill crystals: four per act, floating near the route ahead. Fly through them for shields and missiles
-    this.crystals.forEach((c, i) => {
-      const mine = Math.floor(i / 4) === n - 1;
-      c.obj.visible = c.alive && mine;
-      if (mine && c.alive) R.path.point(R.s + 2600 + (i % 4) * 3300 + rnd(0, 600), rnd(-110, 110), rnd(-55, 55), c.pos);
-    });
+    // Power crystals: twelve along this act's route, some right on the racing line, some off to the
+    // side among the rocks (worth the detour when you're hurting)
+    let j = 0;
+    for (const c of this.crystals) {
+      const mine = c.act === n;
+      c.alive = mine; // anything you didn't pick up in an act is gone
+      c.obj.visible = mine;
+      if (!mine) continue;
+      const a = rnd(0, Math.PI * 2), r = j % 3 === 0 ? rnd(140, 240) : rnd(25, 120);
+      R.path.point(R.s + 900 + j * 1050 + rnd(0, 350), Math.cos(a) * r, Math.sin(a) * r * 0.6, c.pos);
+      j++;
+    }
     if (intro.length && !this.seen['act' + n]) {
       this.seen['act' + n] = true;
       this.playCutscene(intro, () => this.actBanner(n));
@@ -2412,7 +2555,7 @@ export class Game {
     this.last = performance.now();
     this.store.set({ phase: 'playing', cutscene: null });
     c.onEnd();
-    this.mouseStick.x = this.mouseStick.y = 0;
+    this.mouseAim.yaw = this.mouseAim.pitch = 0;
   }
 
   skipCutscene() {
@@ -2631,14 +2774,39 @@ export class Game {
   private endAct1(dax: Ship) {
     this.hushRadio();
     const R = this.route!, p = this.player;
+    let voss: Ship | null = null;
     const at = dax.pos.clone();
     const fwd = R.path.tangent(R.qs, new THREE.Vector3());
     this.playCutscene([
       { dur: 2.6, line: LINES.act1End[0], cam: (t, c) => { c.pos.copy(at).addScaledVector(fwd, 30 - t * 10).add(this.v3.set(22, 9, 0)); c.look.copy(dax.pos); c.fov = 48; } },
       { dur: 3.0, line: LINES.act1End[1], start: () => this.launchPod(at, this.v1.copy(fwd).multiplyScalar(170), 2.2), cam: (t, c) => { const pp = this.pod ? this.pod.position : at; c.pos.copy(pp).addScaledVector(fwd, -34 - t * 20).add(this.v3.set(-6, 9, 0)); c.look.copy(pp).addScaledVector(fwd, 30); c.fov = 52; } },
       { dur: 4.6, line: LINES.act1End[2], cam: (t, c) => { c.pos.set(-7, 3, -18).applyQuaternion(p.quat).add(p.pos); c.look.copy(p.pos).addScaledVector(fwd, 300); c.fov = 54; } },
-      { dur: 4.2, line: LINES.act1End[3], cam: (t, c) => { c.pos.set(9, 2, 22 - t * 6).applyQuaternion(p.quat).add(p.pos); c.look.copy(p.pos); c.fov = 46; } },
-    ], () => { this.removePod(); this.completeAct([], 0.6); });
+      {
+        // Cut to the Cinder Expanse: Voss waits in his flagship, and the pod drops out of hyperspace beside him
+        dur: 4.6, line: LINES.act1End[3],
+        start: () => {
+          const home = this.v1.copy(LOC_CENTER.cinder).add(this.v2.set(0, 80, -2600));
+          voss = this.spawnShip('voss', 'enemy', home.clone(), this.v2.set(0, 0, 1), 'scripted');
+          voss.vel.set(0, 0, 14);
+          this.removePod();
+          this.launchPod(this.v3.copy(home).add(this.v4.set(-40, 6, 60)), this.v4.set(10, -1, -12), 99);
+          this.flashes.spawn(this.v3, 220, [3, 6, 12], 0.5);
+          this.shockwaves.spawn(this.v3, 120, [1, 2, 4], 0.6, this.camera.position);
+          gsfx.boost();
+        },
+        cam: (t, c) => {
+          if (!voss) return;
+          voss.pos.addScaledVector(voss.vel, 0.016);
+          c.pos.copy(voss.pos).add(this.v1.set(38 - t * 10, -6 + t * 4, 46 - t * 12));
+          c.look.copy(voss.pos).add(this.v1.set(-10, 2, 10)); c.fov = 40;
+        },
+      },
+    ], () => {
+      this.removePod();
+      const v = voss as Ship | null;
+      if (v) { v.alive = false; this.ships = this.ships.filter(x => x !== v); this.removeShip(v); }
+      this.completeAct([], 0.6);
+    });
   }
 
   private endAct2(gunship: Ship) {
@@ -2862,21 +3030,12 @@ export class Game {
       const back = this.v4.set(0, height, -dist);
       const lx = this.input.lookX, ly = this.input.lookY;
       if (lx || ly) back.applyAxisAngle(this.v2.set(1, 0, 0), ly * 0.9).applyAxisAngle(this.v2.set(0, 1, 0), -lx * Math.PI * 0.9);
-      const lookBack = this.input.keys.has('c');
-      if (lookBack) back.set(0, height * 0.9, dist * 0.95);
       back.applyQuaternion(this.camQ).add(p.pos);
-      const look = this.v1.set(0, height * 0.3, lookBack ? -60 : 34).applyQuaternion(this.camQ).add(p.pos);
-      const t = this.target;
-      if (this.padlock && !lookBack && t && t.alive) {
-        // Target view: sit behind your ship on the line to the target, so both stay in frame
-        const to = this.v2.copy(t.pos).sub(p.pos).normalize();
-        back.copy(p.pos).addScaledVector(to, -dist * 0.9).addScaledVector(this.v3.set(0, 1, 0).applyQuaternion(this.camQ), height);
-        look.copy(p.pos).lerp(t.pos, 0.55);
-      }
+      const look = this.v1.set(0, height * 0.3, 34).applyQuaternion(this.camQ).add(p.pos);
       this.camPos.lerp(back, 1 - Math.exp(-dt * 14));
       this.camLook.lerp(look, 1 - Math.exp(-dt * 16));
       this.camUp.copy(this.v3.set(0, 1, 0).applyQuaternion(this.camQ));
-      fov = 62 + (p.boosting ? 12 : 0) + Math.max(0, p.speed - HANDLING.cruise) * 0.03;
+      fov = 54 + (p.boosting ? 9 : 0) + Math.max(0, p.speed - HANDLING.cruise) * 0.02;
     }
     this.trauma = Math.max(0, this.trauma - dt * 1.4);
     const sh = this.trauma * this.trauma;
@@ -2942,7 +3101,7 @@ export class Game {
       const R = this.route;
       if (!R && p.pos.distanceTo(this.zoneCenter) > ARENA) warning = this.outOfBoundsT > 2.5 ? 'AUTOPILOT: TURNING BACK' : 'LEAVING THE COMBAT ZONE';
       else if (R && this.quarry && this.quarry.alive && this.quarry.dying < 0 && !this.actDone && R.dist > 1000) warning = R.farT > 0.5 ? `LOSING HIM · CLOSE IN! ${Math.ceil(ESCAPE_TIME - R.farT)}` : 'HE\u2019S GETTING AWAY · FULL THROTTLE, BOOST!';
-      else if (p.hull < p.maxHull * 0.25) warning = this.location === 'relay' ? 'HULL CRITICAL · REPAIR AT THE RELAY' : 'HULL CRITICAL';
+      else if (p.hull < p.maxHull * 0.25) warning = 'HULL CRITICAL · FLY THROUGH A GREEN CRYSTAL';
     }
     this.store.set({
       hull: Math.round(Math.max(0, (p.hull / p.maxHull) * 100)), shield: Math.round(Math.max(0, p.shield)), heat: Math.round(p.heat), overheated: p.overheated,
@@ -2962,19 +3121,30 @@ export class Game {
     return { title, count: `${Math.round(q.pos.distanceTo(this.player.pos))} m`, bar: { label: ACTS[this.act - 1].target, value: Math.max(0, Math.round((q.hp / q.maxHp) * 100)), tone: 'boss' } };
   }
 
+  // The full map (M): centred on you, north up, about 2.5 km each way
   private mapBlips(): MapBlip[] {
     const out: MapBlip[] = [];
-    const f = this.v1.set(0, 0, 1).applyQuaternion(this.player.quat);
-    const C = this.zoneCenter;
-    const near = (v: THREE.Vector3) => v.distanceTo(C) < ARENA * 1.3;
-    const add = (v: THREE.Vector3, b: Omit<MapBlip, 'x' | 'z'>) => { if (near(v)) out.push({ x: v.x - C.x, z: v.z - C.z, ...b }); };
-    if (this.location === 'belt') add(BELT_C, { kind: 'belt', r: BELT_R });
+    const p = this.player, C = p.pos;
+    const f = this.v1.set(0, 0, 1).applyQuaternion(p.quat);
+    const span = 3200;
+    const add = (v: THREE.Vector3, b: Omit<MapBlip, 'x' | 'z'>) => { if (Math.abs(v.x - C.x) < span && Math.abs(v.z - C.z) < span) out.push({ x: v.x - C.x, z: v.z - C.z, ...b }); };
+    const R = this.route;
+    if (R) {
+      const pts: [number, number][] = [];
+      for (let s = Math.max(0, R.s - 2500); s < R.qs + 3000; s += 80) { const fr = R.path.frame(s, this.chaseFrame); pts.push([fr.pos.x - C.x, fr.pos.z - C.z]); }
+      const qf = R.path.frame(R.qs, this.chaseFrame);
+      out.push({ x: qf.pos.x - C.x, z: qf.pos.z - C.z, kind: 'route', pts, r: 900 });
+    }
     if (this.location === 'relay') add(STATION_POS, { kind: 'station', label: 'PERIHELION RELAY' });
-    if (this.act === 1) add(BUOYS, { kind: 'objective', label: 'SENSOR BUOYS' });
-    if (this.dread) add(this.dread.group.position, { kind: 'capital', label: 'DREAD SOVEREIGN' });
-    for (const c of this.crystals) if (c.alive && c.obj.visible) add(c.pos, { kind: 'crystal', label: c.skill });
-    if (this.jamT <= 0) for (const s of this.ships) if (s.alive && s.dying < 0) add(s.pos, { kind: s.kind === 'voss' ? 'voss' : s.team === 'ally' ? 'ally' : 'enemy', label: s.kind === 'voss' ? 'VOSS' : undefined });
-    add(this.player.pos, { kind: 'player', heading: Math.atan2(f.x, f.z) });
+    if (this.dread) add(this.dread.group.position, { kind: 'capital', label: 'DREADNOUGHT' });
+    for (const c of this.crystals) if (c.alive && c.obj.visible) add(c.pos, { kind: 'crystal', label: POWERS[c.power].name, color: POWERS[c.power].css });
+    for (const m of this.mines) if (m.alive) add(m.pos, { kind: 'mine' });
+    if (this.jamT <= 0) for (const s of this.ships) {
+      if (!s.alive || s.dying >= 0) continue;
+      if (s === this.quarry) add(s.pos, { kind: 'target', label: ACTS[this.act - 1]?.target });
+      else add(s.pos, { kind: s.team === 'ally' ? 'ally' : 'enemy', label: s.team === 'ally' ? 'JUNO' : undefined });
+    }
+    out.push({ x: 0, z: 0, kind: 'player', heading: Math.atan2(f.x, f.z) });
     return out;
   }
 
@@ -2993,26 +3163,37 @@ export class Game {
     c.font = "600 11px 'Fira Code', monospace";
     c.textAlign = 'center';
 
-    // Where the guns point
-    const aim = proj(this.v1.set(0, 0, 400).applyQuaternion(p.quat).add(p.pos));
+    // Where the guns point: a CS:GO-style crosshair (four ticks round a gap and a centre dot) at the
+    // distance the guns converge, so what's under it is what you hit. The gap opens while firing.
+    const aim = proj(this.v1.set(0, 0, this.aimDist).applyQuaternion(p.quat).add(p.pos));
     if (aim.front) {
-      c.strokeStyle = p.overheated ? 'rgba(248,113,113,0.95)' : 'rgba(165,243,252,0.9)';
-      c.beginPath(); c.arc(aim.x, aim.y, 13, 0, Math.PI * 2); c.stroke();
-      c.beginPath(); c.moveTo(aim.x - 22, aim.y); c.lineTo(aim.x - 16, aim.y); c.moveTo(aim.x + 16, aim.y); c.lineTo(aim.x + 22, aim.y); c.stroke();
-      // Heat arc
-      c.strokeStyle = p.overheated ? '#f87171' : p.heat > 70 ? '#fbbf24' : 'rgba(103,232,249,0.7)';
-      c.lineWidth = 3;
-      c.beginPath(); c.arc(aim.x, aim.y, 19, Math.PI * 0.75, Math.PI * 0.75 + (p.heat / 100) * Math.PI * 0.5); c.stroke();
+      const firing = this.input.firing || this.input.keys.has(' ');
+      this.spread += ((firing ? 1 : 0) - this.spread) * 0.25;
+      const gap = 5 + this.spread * 5, len = 9;
+      const col = this.onTarget ? '#f87171' : '#a5f3fc';
+      c.lineCap = 'butt';
+      for (const pass of [0, 1]) {
+        c.strokeStyle = pass ? col : 'rgba(0,0,0,0.6)';
+        c.lineWidth = pass ? 2 : 4;
+        c.beginPath();
+        c.moveTo(aim.x - gap - len, aim.y); c.lineTo(aim.x - gap, aim.y);
+        c.moveTo(aim.x + gap, aim.y); c.lineTo(aim.x + gap + len, aim.y);
+        c.moveTo(aim.x, aim.y - gap - len); c.lineTo(aim.x, aim.y - gap);
+        c.moveTo(aim.x, aim.y + gap); c.lineTo(aim.x, aim.y + gap + len);
+        c.stroke();
+      }
+      c.fillStyle = col;
+      c.fillRect(aim.x - 1, aim.y - 1, 2, 2);
+      // Hit marker: a quick X when your shots land
+      if (this.hitMark > 0) {
+        this.hitMark = Math.max(0, this.hitMark - 0.06);
+        c.strokeStyle = `rgba(255,255,255,${Math.min(1, this.hitMark * 2)})`;
+        c.lineWidth = 2;
+        c.beginPath();
+        for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { c.moveTo(aim.x + sx * 7, aim.y + sy * 7); c.lineTo(aim.x + sx * 13, aim.y + sy * 13); }
+        c.stroke();
+      }
       c.lineWidth = 1.5;
-    }
-    // Mouse flying: where the stick is (it eases back to the centre)
-    if (this.aim.locked) {
-      const R0 = 26, cx = W / 2, cy = H - (this.touch ? 52 : 70) * 2 - 70;
-      c.strokeStyle = 'rgba(255,255,255,0.18)';
-      c.beginPath(); c.arc(cx, cy, R0, 0, Math.PI * 2); c.stroke();
-      c.beginPath(); c.moveTo(cx - 4, cy); c.lineTo(cx + 4, cy); c.moveTo(cx, cy - 4); c.lineTo(cx, cy + 4); c.stroke();
-      c.fillStyle = 'rgba(165,243,252,0.85)';
-      c.beginPath(); c.arc(cx + this.mouseStick.x * R0, cy - this.mouseStick.y * R0, 3.5, 0, Math.PI * 2); c.fill();
     }
 
     // Enemy brackets and off-screen arrows
@@ -3117,49 +3298,140 @@ export class Game {
     this.drawRadar(c, W, H);
   }
 
+  // GTA-style minimap, bottom left: it turns with you (your heading is always up), shows the asteroid
+  // belt and a GPS line along the route to the target, and has hull, shield and boost bars beneath.
   private drawRadar(c: CanvasRenderingContext2D, W: number, H: number) {
-    const R = this.touch ? 52 : 70;
-    const cx = W / 2, cy = H - R - (this.touch ? 18 : 24);
-    const range = 1600;
-    c.save();
-    c.fillStyle = 'rgba(4,10,20,0.55)';
-    c.strokeStyle = 'rgba(103,232,249,0.35)';
-    c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.fill(); c.stroke();
-    c.beginPath(); c.arc(cx, cy, R * 0.5, 0, Math.PI * 2); c.stroke();
-    c.beginPath(); c.moveTo(cx, cy - R); c.lineTo(cx, cy + R); c.moveTo(cx - R, cy); c.lineTo(cx + R, cy); c.globalAlpha = 0.4; c.stroke(); c.globalAlpha = 1;
-    if (this.jamT > 0) {
-      for (let i = 0; i < 160; i++) {
-        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * R;
-        c.fillStyle = `rgba(165,243,252,${Math.random() * 0.6})`;
-        c.fillRect(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 2, 2);
-      }
-      c.fillStyle = '#fca5a5';
-      c.fillText('JAMMED', cx, cy + 4);
-      c.restore();
-      return;
-    }
-    const inv = this.q1.copy(this.player.quat).invert();
-    const blip = (pos: THREE.Vector3, color: string, size: number, shape: 'dot' | 'square' | 'tri' = 'dot', clampEdge = false) => {
-      const l = this.v3.copy(pos).sub(this.player.pos).applyQuaternion(inv);
-      let x = -l.x / range * R, y = -l.z / range * R;
-      const d = Math.hypot(x, y);
-      if (d > R - 3) { if (!clampEdge) return; x *= (R - 3) / d; y *= (R - 3) / d; }
-      c.fillStyle = color;
-      const px = cx + x, py = cy + y;
-      if (shape === 'square') c.fillRect(px - size, py - size, size * 2, size * 2);
-      else if (shape === 'tri') { const up = l.y > 0 ? -1 : 1; c.beginPath(); c.moveTo(px, py + up * size * 1.4); c.lineTo(px - size, py - up * size); c.lineTo(px + size, py - up * size); c.closePath(); c.fill(); }
-      else { c.beginPath(); c.arc(px, py, size, 0, Math.PI * 2); c.fill(); }
+    const p = this.player;
+    const mw = this.touch ? 168 : 236, mh = this.touch ? 108 : 150;
+    const x0 = this.touch ? 12 : 22, y0 = H - (this.touch ? 12 : 22) - 34 - mh;
+    const range = 900; // metres from the centre to the top edge
+    const sc = (mh * 0.62) / range;
+    const cx = x0 + mw / 2, cy = y0 + mh * 0.62;
+    const fwd = this.v1.set(0, 0, 1).applyQuaternion(p.quat);
+    const head = Math.atan2(fwd.x, fwd.z);
+    const cosH = Math.cos(head), sinH = Math.sin(head);
+    // world (x, z) -> minimap: rotate so your heading points up
+    const to = (wx: number, wz: number) => {
+      const dx = wx - p.pos.x, dz = wz - p.pos.z;
+      const rx = dx * cosH - dz * sinH, rz = dx * sinH + dz * cosH;
+      return [cx - rx * sc, cy - rz * sc] as const;
     };
-    if (this.location === 'relay') blip(STATION_POS, '#67e8f9', 4, 'square', true);
-    for (const h of this.hazards) blip(h.pos, '#a8a29e', 2.5);
-    if (this.dread) blip(this.dread.group.position, '#f87171', 6, 'square', true);
-    for (const cr of this.crystals) if (cr.alive && cr.obj.visible) blip(cr.pos, '#c084fc', 2);
-    for (const s of this.ships) if (s.alive && s.dying < 0) blip(s.pos, s.team === 'ally' ? '#86efac' : s.kind === 'voss' ? '#f472b6' : '#f87171', s.kind === 'voss' ? 4 : 3, s.team === 'enemy' ? 'tri' : 'dot', s.kind === 'voss');
-    for (const t of this.torpedoes) blip(t.pos, '#fb923c', 2.5);
-    if (this.act === 1 && !this.actDone) blip(BUOYS, '#facc15', 3.5, 'dot', true);
-    c.fillStyle = '#e0f2fe';
-    c.beginPath(); c.moveTo(cx, cy - 6); c.lineTo(cx - 4, cy + 4); c.lineTo(cx + 4, cy + 4); c.closePath(); c.fill();
+    c.save();
+    const rr = 10;
+    c.beginPath();
+    c.moveTo(x0 + rr, y0); c.arcTo(x0 + mw, y0, x0 + mw, y0 + mh, rr); c.arcTo(x0 + mw, y0 + mh, x0, y0 + mh, rr); c.arcTo(x0, y0 + mh, x0, y0, rr); c.arcTo(x0, y0, x0 + mw, y0, rr); c.closePath();
+    c.fillStyle = 'rgba(10,16,28,0.86)';
+    c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.22)';
+    c.lineWidth = 1.5;
+    c.stroke();
+    c.clip();
+    // grid (it turns with the map)
+    c.strokeStyle = 'rgba(148,163,184,0.09)';
+    c.lineWidth = 1;
+    const g = 200;
+    for (let i = -6; i <= 6; i++) {
+      const gx = Math.floor(p.pos.x / g) * g + i * g, gz = Math.floor(p.pos.z / g) * g + i * g;
+      let [ax, ay] = to(gx, p.pos.z - 1400); let [bx, by] = to(gx, p.pos.z + 1400);
+      c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke();
+      [ax, ay] = to(p.pos.x - 1400, gz); [bx, by] = to(p.pos.x + 1400, gz);
+      c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke();
+    }
+    const R = this.route;
+    if (R && this.jamT <= 0) {
+      // the asteroid belt along the route, then the GPS line to the target
+      const pts: [number, number][] = [];
+      for (let s = Math.max(0, R.s - 1200); s < R.s + 1800; s += 60) { const f = R.path.frame(s, this.chaseFrame); pts.push([...to(f.pos.x, f.pos.z)] as [number, number]); }
+      c.lineCap = 'round'; c.lineJoin = 'round';
+      c.strokeStyle = 'rgba(146,118,92,0.22)';
+      c.lineWidth = 900 * sc;
+      c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
+      const gps: [number, number][] = [[cx, cy]];
+      const q = this.quarry;
+      if (q && q.alive && q.dying < 0) {
+        for (let s = R.s + 80; s < R.qs; s += 60) { const f = R.path.frame(s, this.chaseFrame); gps.push([...to(f.pos.x, f.pos.z)] as [number, number]); }
+        gps.push([...to(q.pos.x, q.pos.z)] as [number, number]);
+        c.strokeStyle = 'rgba(168,85,247,0.95)';
+        c.lineWidth = 4;
+        c.beginPath(); gps.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
+      }
+      // big rocks
+      c.fillStyle = 'rgba(168,162,158,0.55)';
+      for (const col of R.rockCol) for (let k = 0; k < col.length; k += 4) {
+        if (col[k + 3] < 14) continue;
+        const [x, y] = to(col[k], col[k + 2]);
+        if (x < x0 || x > x0 + mw || y < y0 || y > y0 + mh) continue;
+        c.beginPath(); c.arc(x, y, Math.max(1.2, col[k + 3] * sc), 0, Math.PI * 2); c.fill();
+      }
+    }
+    const blip = (pos: THREE.Vector3, color: string, size: number, shape: 'dot' | 'square' | 'tri' | 'star' = 'dot', edge = false) => {
+      let [x, y] = to(pos.x, pos.z);
+      const inside = x > x0 + 6 && x < x0 + mw - 6 && y > y0 + 6 && y < y0 + mh - 6;
+      if (!inside) { if (!edge) return; x = clamp(x, x0 + 7, x0 + mw - 7); y = clamp(y, y0 + 7, y0 + mh - 7); }
+      c.fillStyle = color;
+      c.strokeStyle = 'rgba(0,0,0,0.7)';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      if (shape === 'square') c.rect(x - size, y - size, size * 2, size * 2);
+      else if (shape === 'tri') { c.moveTo(x, y - size * 1.3); c.lineTo(x - size, y + size); c.lineTo(x + size, y + size); c.closePath(); }
+      else if (shape === 'star') { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r0 = i % 2 ? size * 0.45 : size; c.lineTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0); } c.closePath(); }
+      else c.arc(x, y, size, 0, Math.PI * 2);
+      c.stroke(); c.fill();
+    };
+    if (this.jamT <= 0) {
+      for (const h of this.hazards) if (h.alive) blip(h.pos, '#a8a29e', 1.8);
+      for (const m of this.mines) if (m.alive) blip(m.pos, '#ef4444', 2);
+      for (const cr of this.crystals) if (cr.alive && cr.obj.visible) blip(cr.pos, POWERS[cr.power].css, 3.2, 'square');
+      if (this.dread) blip(this.dread.group.position, '#f87171', 6, 'square', true);
+      if (this.location === 'relay') blip(STATION_POS, '#67e8f9', 4.5, 'square');
+      for (const sh of this.ships) {
+        if (!sh.alive || sh.dying >= 0) continue;
+        if (sh === this.quarry) continue;
+        blip(sh.pos, sh.team === 'ally' ? '#4ade80' : '#ef4444', 3.4, sh.team === 'enemy' ? 'tri' : 'dot', sh.team === 'enemy');
+      }
+      const q = this.quarry;
+      if (q && q.alive && q.dying < 0) {
+        const pulse = 5 + 2 * Math.sin(this.time * 6);
+        const [qx, qy] = to(q.pos.x, q.pos.z);
+        if (qx > x0 && qx < x0 + mw && qy > y0 && qy < y0 + mh) { c.strokeStyle = 'rgba(250,204,21,0.6)'; c.lineWidth = 1.5; c.beginPath(); c.arc(qx, qy, pulse + 4, 0, Math.PI * 2); c.stroke(); }
+        blip(q.pos, '#facc15', 6, 'star', true);
+      }
+    } else {
+      for (let i = 0; i < 220; i++) { c.fillStyle = `rgba(165,243,252,${Math.random() * 0.5})`; c.fillRect(x0 + Math.random() * mw, y0 + Math.random() * mh, 2, 2); }
+      c.fillStyle = '#fca5a5'; c.textAlign = 'center'; c.fillText('JAMMED', cx, y0 + mh / 2);
+    }
+    // You: a white arrow at the centre, pointing up
+    c.fillStyle = '#fff';
+    c.strokeStyle = 'rgba(0,0,0,0.8)';
+    c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(cx, cy - 8); c.lineTo(cx - 6, cy + 6); c.lineTo(cx, cy + 3); c.lineTo(cx + 6, cy + 6); c.closePath(); c.stroke(); c.fill();
+    // North marker on the rim
+    const [nx0, ny0] = to(p.pos.x, p.pos.z + 5000);
+    const nd = Math.hypot(nx0 - cx, ny0 - cy) || 1;
+    const nk = Math.min((mw / 2 - 10) / Math.abs((nx0 - cx) / nd || 1e-3), (mh * 0.62 - 10) / Math.abs((ny0 - cy) / nd || 1e-3), nd);
+    const nxp = clamp(cx + (nx0 - cx) / nd * nk, x0 + 10, x0 + mw - 10), nyp = clamp(cy + (ny0 - cy) / nd * nk, y0 + 10, y0 + mh - 10);
+    c.fillStyle = 'rgba(0,0,0,0.6)'; c.beginPath(); c.arc(nxp, nyp, 7, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#e2e8f0'; c.font = "700 10px 'Fira Code', monospace"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('N', nxp, nyp + 0.5); c.textBaseline = 'alphabetic';
     c.restore();
+    // Bars under the map, GTA style: hull (green) and shield (blue) side by side, boost underneath
+    const by = y0 + mh + 6, half = (mw - 4) / 2;
+    const bar = (x: number, y: number, w: number, h: number, f: number, col: string, back: string) => {
+      c.fillStyle = 'rgba(0,0,0,0.65)'; c.fillRect(x - 1, y - 1, w + 2, h + 2);
+      c.fillStyle = back; c.fillRect(x, y, w, h);
+      c.fillStyle = col; c.fillRect(x, y, w * clamp(f, 0, 1), h);
+    };
+    const hullF = p.hull / p.maxHull;
+    bar(x0, by, half, 7, hullF, hullF < 0.3 && Math.floor(this.time * 4) % 2 ? '#fca5a5' : '#4ade80', 'rgba(74,222,128,0.18)');
+    bar(x0 + half + 4, by, half, 7, p.shield / 100, '#38bdf8', 'rgba(56,189,248,0.18)');
+    bar(x0, by + 12, mw, 5, p.energy, p.boosting ? '#fde047' : '#eab308', 'rgba(234,179,8,0.16)');
+    c.font = "600 9px 'Fira Code', monospace";
+    c.textAlign = 'left';
+    c.fillStyle = 'rgba(255,255,255,0.6)';
+    c.fillText(`HULL ${Math.max(0, Math.round(hullF * 100))}`, x0, by + 29);
+    c.textAlign = 'center';
+    c.fillText(`SHIELD ${Math.max(0, Math.round(p.shield))}`, x0 + mw / 2, by + 29);
+    c.textAlign = 'right';
+    c.fillText(this.touch ? 'BOOST' : 'BOOST [SHIFT]', x0 + mw, by + 29);
   }
 
   // ===========================================================================
@@ -3175,6 +3447,10 @@ export class Game {
   }
 
   private explode(p: THREE.Vector3, size: number, kind: 'fire' | 'plasma' | 'crystal', inherit?: THREE.Vector3) {
+    if (!Number.isFinite(size) || !Number.isFinite(p.x + p.y + p.z)) {
+      if ((import.meta as any).env?.DEV) console.warn('explode: bad input', size, p.toArray(), new Error().stack);
+      return;
+    }
     const dist = p.distanceTo(this.camera.position);
     const near = clamp(1 - dist / 400, 0, 1);
     const n = this.low ? 0.6 : 1;
@@ -3224,15 +3500,12 @@ export class Game {
       const k = this.input.keys;
       if (b[4] !== !!this.padPrev[4]) { if (b[4]) k.add('a'); else k.delete('a'); }
       if (b[5] !== !!this.padPrev[5]) { if (b[5]) k.add('d'); else k.delete('d'); }
-      if (b[11] !== !!this.padPrev[11]) { if (b[11]) k.add('c'); else k.delete('c'); } // R3: look back
       this.input.padThrottle = pad.buttons[7]?.value ?? 0;
       this.input.padBrake = pad.buttons[6]?.value ?? 0;
       if (b[0] !== !!this.padPrev[0]) this.input.firing = !!b[0]; // A: guns
       if (b[2] !== !!this.padPrev[2]) this.input.boost = !!b[2]; // X: boost
       if (down(1)) this.launchPlayerMissile(); // B
       if (down(3)) this.pickTarget(true); // Y
-      if (down(13)) this.playerFlares(); // d-pad down
-      if (down(12)) this.padlock = !this.padlock; // d-pad up: target view
       if (down(15)) this.camView = (this.camView + 1) % 3; // d-pad right: camera distance
       if (down(9)) this.togglePause();
       if (down(8)) this.toggleMap();

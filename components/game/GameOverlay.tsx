@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Volume2, VolumeX, RotateCcw, FolderGit2, FileText, Mail, Link2, Trophy, Pause, Play, Rocket, Gamepad2, Map as MapIcon, Crosshair, Flame, Gauge, ArrowRight } from 'lucide-react';
+import { X, Volume2, VolumeX, RotateCcw, FolderGit2, FileText, Mail, Link2, Trophy, Pause, Play, Rocket, Gamepad2, Map as MapIcon, Crosshair, Gauge, ArrowRight } from 'lucide-react';
 import { useGame, ALL_SKILLS } from './GameContext';
 import { Game } from './engine/Game';
 import { MapBlip, Snapshot } from './engine/store';
@@ -18,15 +18,6 @@ const Kbd = ({ children }: { children: React.ReactNode }) => (
   <kbd className="px-1.5 py-0.5 rounded border border-white/25 bg-white/5 text-[10px] text-white/80 font-mono">{children}</kbd>
 );
 
-const Meter = ({ label, value, color, warn }: { label: string; value: number; color: string; warn?: boolean }) => (
-  <div className="flex items-center gap-2.5">
-    <span className={`w-14 text-[10px] tracking-[0.2em] ${warn ? 'text-red-300 animate-pulse' : 'text-white/60'}`}>{label}</span>
-    <div className="relative h-2.5 w-28 sm:w-40 md:w-52 -skew-x-12 overflow-hidden border border-white/15 bg-black/50">
-      <div className="h-full transition-[width] duration-150 ease-out" style={{ width: `${value}%`, background: color, boxShadow: `0 0 12px ${color}` }} />
-    </div>
-    <span className="hidden sm:inline w-8 text-[10px] tabular-nums text-white/50">{value}</span>
-  </div>
-);
 
 // ---------------------------------------------------------------------------
 // Galaxy route: the three places of the campaign and the path between them
@@ -193,9 +184,9 @@ const Title = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => voi
           {s.touch ? (
             <><span>Left thumb: fly</span><span>Right side: fire, missile, boost, flares</span></>
           ) : s.pad ? (
-            <><span className="flex items-center gap-1.5"><Gamepad2 size={13} /> Controller (GTA V jet layout)</span><span><Kbd>L-STICK</Kbd> pitch &amp; roll</span><span><Kbd>RT</Kbd> thrust</span><span><Kbd>LT</Kbd> brake</span><span><Kbd>LB/RB</Kbd> rudder</span><span><Kbd>A</Kbd> guns</span><span><Kbd>B</Kbd> missile</span><span><Kbd>X</Kbd> boost</span><span><Kbd>Y</Kbd> target</span><span><Kbd>D-PAD ↓</Kbd> flares</span><span><Kbd>R-STICK</Kbd> look</span><span><Kbd>R3</Kbd> look back</span></>
+            <><span className="flex items-center gap-1.5"><Gamepad2 size={13} /> Controller (GTA V jet layout)</span><span><Kbd>L-STICK</Kbd> pitch &amp; roll</span><span><Kbd>RT</Kbd> thrust</span><span><Kbd>LT</Kbd> brake</span><span><Kbd>LB/RB</Kbd> rudder</span><span><Kbd>A</Kbd> guns</span><span><Kbd>B</Kbd> missile</span><span><Kbd>X</Kbd> boost</span><span><Kbd>Y</Kbd> target</span><span><Kbd>R-STICK</Kbd> look</span></>
           ) : (
-            <><span className="text-white/55">GTA V jet controls:</span><span><Kbd>MOUSE</Kbd> or <Kbd>↑↓←→</Kbd>/numpad pitch &amp; roll</span><span><Kbd>W</Kbd> thrust</span><span><Kbd>S</Kbd> brake</span><span><Kbd>A</Kbd>/<Kbd>D</Kbd> rudder</span><span><Kbd>SHIFT</Kbd> boost</span><span><Kbd>CLICK</Kbd>/<Kbd>SPACE</Kbd> guns</span><span><Kbd>RIGHT-CLICK</Kbd>/<Kbd>E</Kbd> missile</span><span><Kbd>F</Kbd> flares</span><span><Kbd>T</Kbd> target</span><span><Kbd>R</Kbd> target view</span><span><Kbd>C</Kbd> look back</span><span><Kbd>V</Kbd> camera</span><span><Kbd>I</Kbd> invert pitch ({s.invertPitch ? 'pull back to dive' : 'push forward to dive'})</span><span><Kbd>M</Kbd> map</span></>
+            <><span className="text-white/55">GTA V jet controls:</span><span><Kbd>W</Kbd> thrust</span><span><Kbd>S</Kbd> brake</span><span><Kbd>A</Kbd>/<Kbd>D</Kbd> rudder</span><span><Kbd>↑↓←→</Kbd>/numpad pitch &amp; roll</span><span><Kbd>MOUSE</Kbd> aim (<Kbd>-</Kbd>/<Kbd>=</Kbd> speed)</span><span><Kbd>CLICK</Kbd>/<Kbd>SPACE</Kbd> guns (hold)</span><span><Kbd>RIGHT-CLICK</Kbd>/<Kbd>E</Kbd> missile (lock first)</span><span><Kbd>SHIFT</Kbd> boost</span><span><Kbd>T</Kbd> target</span><span><Kbd>V</Kbd> camera</span><span><Kbd>I</Kbd> invert pitch ({s.invertPitch ? 'pull back to dive' : 'push forward to dive'})</span><span><Kbd>M</Kbd> map</span></>
           )}
         </div>
         <p className="mt-4 font-mono text-[10px] tracking-wider text-white/35">Starfighters: {shipCredits().length ? `${shipCredits().join('; ')} (CC-BY 4.0, via Sketchfab) and ` : ''}Quaternius "Ultimate Spaceships" (CC0). Sound effects: Kenney (CC0). Everything else is generated in code.</p>
@@ -208,43 +199,83 @@ const Title = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => voi
 // Map (pauses the game)
 // ---------------------------------------------------------------------------
 const MapView = ({ s, game }: { s: Snapshot; game: Game }) => {
+  // A GTA-style pause map: centred on you, north up, with the target's route as a purple GPS line
+  // through the asteroid belt, and a legend down the side
   const blips = s.map ?? [];
-  const R = 3000;
-  const toX = (x: number) => 50 + (x / R) * 46;
-  const toY = (z: number) => 50 - (z / R) * 46;
-  const color: Record<MapBlip['kind'], string> = { player: '#e0f2fe', enemy: '#f87171', ally: '#86efac', station: '#67e8f9', capital: '#f43f5e', objective: '#facc15', crystal: '#c084fc', voss: '#f472b6', belt: '#a8a29e' };
+  const R = 2600; // metres from the centre to the edge
+  const toX = (x: number) => 50 - (x / R) * 50; // facing north (+z), three's +x is on your left
+  const toY = (z: number) => 50 - (z / R) * 50;
+  const route = blips.find(b => b.kind === 'route');
+  const path = route?.pts?.map(([x, z], i) => `${i ? 'L' : 'M'}${toX(x).toFixed(2)} ${toY(z).toFixed(2)}`).join(' ') ?? '';
+  const legend: [string, string, string][] = [
+    ['target', '#facc15', s.actTitle ? `Target · ${ACTS[s.act - 1]?.target ?? ''}` : 'Target'],
+    ['route', '#a855f7', 'His route (GPS)'],
+    ['belt', '#92765c', 'Asteroid belt'],
+    ['enemy', '#ef4444', 'Hostile'],
+    ['ally', '#4ade80', 'Juno'],
+    ['shield', '#38bdf8', 'Shield crystal'],
+    ['hull', '#4ade80', 'Repair crystal'],
+    ['boost', '#facc15', 'Boost crystal'],
+    ['missiles', '#fb923c', 'Missile crystal'],
+    ['mine', '#ef4444', 'Mine'],
+  ];
   return (
-    <motion.div key="map" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 flex items-center justify-center bg-black/70 backdrop-blur-sm pointer-events-auto p-3" data-game-ui>
-      <div className="w-full max-w-[min(92vw,80vh)]">
+    <motion.div key="map" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 flex items-center justify-center bg-black/75 backdrop-blur-sm pointer-events-auto p-3" data-game-ui>
+      <div className="w-full max-w-5xl">
         <div className="mb-2 flex items-center justify-between font-mono text-xs text-gray-300">
           <span className="tracking-[0.3em]">{s.location.toUpperCase()} · {s.actTitle}</span>
           <button onClick={() => game.toggleMap()} className="flex items-center gap-1 rounded border border-white/20 px-2 py-1 hover:border-white/50"><X size={12} /> CLOSE <Kbd>M</Kbd></button>
         </div>
-        <div className="relative aspect-square w-full rounded-2xl border border-cyan-300/20 bg-[#050a14]/90 overflow-hidden">
-          <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full">
-            {[46, 30.7, 15.3].map(r => <circle key={r} cx="50" cy="50" r={r} fill="none" stroke="rgba(103,232,249,0.12)" strokeWidth="0.2" />)}
-            <line x1="50" y1="2" x2="50" y2="98" stroke="rgba(103,232,249,0.08)" strokeWidth="0.2" />
-            <line x1="2" y1="50" x2="98" y2="50" stroke="rgba(103,232,249,0.08)" strokeWidth="0.2" />
-            {blips.map((b, i) => {
-              const x = toX(b.x), y = toY(b.z), c = color[b.kind];
-              if (b.kind === 'belt') return <g key={i}><circle cx={x} cy={y} r={((b.r ?? 600) / R) * 46} fill="none" stroke="rgba(168,162,158,0.35)" strokeWidth={(360 / R) * 46} /><text x={x} y={y} fill="#a8a29e" fontSize="2" textAnchor="middle">ASTEROID BELT</text></g>;
-              if (b.kind === 'player') return <g key={i} transform={`translate(${x} ${y}) rotate(${(-(b.heading ?? 0) * 180) / Math.PI + 180})`}><path d="M0 -2.2 L1.5 1.6 L0 0.8 L-1.5 1.6 Z" fill={c} /></g>;
-              const size = b.kind === 'capital' ? 2.2 : b.kind === 'station' ? 1.8 : b.kind === 'crystal' ? 0.6 : 0.9;
-              return (
-                <g key={i}>
-                  {b.kind === 'station' || b.kind === 'capital' ? <rect x={x - size} y={y - size} width={size * 2} height={size * 2} fill={c} opacity={0.85} /> : <circle cx={x} cy={y} r={size} fill={c} />}
-                  {b.label && b.kind !== 'crystal' && <text x={x} y={y - size - 1} fill={c} fontSize="1.9" textAnchor="middle" fontFamily="monospace">{b.label}</text>}
-                </g>
-              );
-            })}
-          </svg>
-          {s.jammed && <div className="absolute inset-0 flex items-center justify-center font-mono text-red-300 bg-black/40">RADAR JAMMED · CONTACTS UNKNOWN</div>}
-        </div>
-        <div className="mt-3"><GalaxyRoute current={s.location} /></div>
-        <div className="mt-2 flex flex-wrap gap-3 font-mono text-[10px] text-gray-400">
-          {([['station', 'Relay'], ['ally', 'Juno'], ['enemy', 'Hostile'], ['voss', 'Voss'], ['capital', 'Dreadnought'], ['crystal', 'Skill crystal'], ['objective', 'Objective']] as const).map(([k, l]) => (
-            <span key={k} className="flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: color[k] }} />{l}</span>
-          ))}
+        <div className="flex flex-col md:flex-row gap-3">
+          <div className="relative aspect-square w-full md:w-[min(70vh,640px)] shrink-0 overflow-hidden rounded-xl border border-white/15 bg-[#0d1626]">
+            <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full">
+              <defs>
+                <pattern id="mapgrid" width="7.7" height="7.7" patternUnits="userSpaceOnUse"><path d="M7.7 0 L0 0 0 7.7" fill="none" stroke="rgba(148,163,184,0.1)" strokeWidth="0.15" /></pattern>
+                <filter id="mapglow"><feGaussianBlur stdDeviation="0.6" /></filter>
+              </defs>
+              <rect width="100" height="100" fill="url(#mapgrid)" />
+              {route && <path d={path} fill="none" stroke="rgba(146,118,92,0.28)" strokeWidth={((route.r ?? 900) / R) * 50} strokeLinecap="round" strokeLinejoin="round" />}
+              {route && <path d={path} fill="none" stroke="#a855f7" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" filter="url(#mapglow)" opacity="0.8" />}
+              {route && <path d={path} fill="none" stroke="#c084fc" strokeWidth="0.6" strokeLinecap="round" strokeLinejoin="round" />}
+              {blips.map((b, i) => {
+                if (b.kind === 'route') return null;
+                const x = toX(b.x), y = toY(b.z);
+                if (b.kind === 'player') return <g key={i} transform={`translate(${x} ${y}) rotate(${(-(b.heading ?? 0) * 180) / Math.PI})`}><path d="M0 -2.4 L1.7 1.8 L0 0.9 L-1.7 1.8 Z" fill="#fff" stroke="#000" strokeWidth="0.3" /></g>;
+                if (b.kind === 'target') return (
+                  <g key={i}>
+                    <circle cx={x} cy={y} r="3.2" fill="none" stroke="#facc15" strokeWidth="0.3" opacity="0.7"><animate attributeName="r" values="2.4;4;2.4" dur="1.4s" repeatCount="indefinite" /></circle>
+                    <path d={`M${x} ${y - 2} L${x + 0.6} ${y - 0.6} L${x + 2} ${y - 0.5} L${x + 0.9} ${y + 0.5} L${x + 1.3} ${y + 2} L${x} ${y + 1.1} L${x - 1.3} ${y + 2} L${x - 0.9} ${y + 0.5} L${x - 2} ${y - 0.5} L${x - 0.6} ${y - 0.6} Z`} fill="#facc15" stroke="#000" strokeWidth="0.25" />
+                    <text x={x} y={y - 3.6} fill="#fde68a" fontSize="2" textAnchor="middle" fontFamily="monospace">{b.label}</text>
+                  </g>
+                );
+                if (b.kind === 'crystal') return <rect key={i} x={x - 0.9} y={y - 0.9} width="1.8" height="1.8" fill={b.color} stroke="#000" strokeWidth="0.2" transform={`rotate(45 ${x} ${y})`} />;
+                if (b.kind === 'mine') return <circle key={i} cx={x} cy={y} r="0.6" fill="#ef4444" />;
+                if (b.kind === 'enemy') return <path key={i} d={`M${x} ${y - 1.4} L${x + 1.2} ${y + 1} L${x - 1.2} ${y + 1} Z`} fill="#ef4444" stroke="#000" strokeWidth="0.2" />;
+                const c = b.kind === 'ally' ? '#4ade80' : b.kind === 'station' ? '#67e8f9' : b.kind === 'capital' ? '#f43f5e' : '#e5e7eb';
+                return (
+                  <g key={i}>
+                    {b.kind === 'station' || b.kind === 'capital' ? <rect x={x - 1.6} y={y - 1.6} width="3.2" height="3.2" fill={c} /> : <circle cx={x} cy={y} r="1" fill={c} stroke="#000" strokeWidth="0.2" />}
+                    {b.label && <text x={x} y={y - 2.4} fill={c} fontSize="1.9" textAnchor="middle" fontFamily="monospace">{b.label}</text>}
+                  </g>
+                );
+              })}
+              <g transform="translate(94 6)"><circle r="3" fill="rgba(0,0,0,0.6)" /><text y="1.1" fill="#e2e8f0" fontSize="3" textAnchor="middle" fontFamily="monospace" fontWeight="700">N</text></g>
+              <g transform="translate(5 95)"><line x1="0" y1="0" x2={(1000 / R) * 50} y2="0" stroke="#cbd5e1" strokeWidth="0.3" /><text x="0" y="-1" fill="#cbd5e1" fontSize="1.8" fontFamily="monospace">1 km</text></g>
+            </svg>
+            {s.jammed && <div className="absolute inset-0 flex items-center justify-center font-mono text-red-300 bg-black/40">RADAR JAMMED · CONTACTS UNKNOWN</div>}
+          </div>
+          <div className="flex-1 rounded-xl border border-white/10 bg-black/40 p-4 font-mono text-[11px] text-gray-300">
+            <div className="mb-3 text-[10px] tracking-[0.3em] text-white/50">LEGEND</div>
+            <div className="grid grid-cols-2 md:grid-cols-1 gap-2">
+              {legend.map(([k, c, l]) => (
+                <span key={k} className="flex items-center gap-2">
+                  {k === 'route' ? <span className="h-1 w-4 rounded" style={{ background: c }} /> : k === 'belt' ? <span className="h-3 w-4 rounded" style={{ background: `${c}66` }} /> : ['shield', 'hull', 'boost', 'missiles'].includes(k) ? <span className="h-2.5 w-2.5 rotate-45" style={{ background: c }} /> : <span className="h-2.5 w-2.5 rounded-full" style={{ background: c }} />}
+                  {l}
+                </span>
+              ))}
+            </div>
+            <div className="mt-5"><GalaxyRoute current={s.location} /></div>
+          </div>
         </div>
       </div>
     </motion.div>
@@ -359,9 +390,7 @@ const TouchControls = ({ game }: { game: Game }) => {
       )}
       <div className="absolute right-3 bottom-24 flex flex-col items-end gap-3 pointer-events-auto" data-game-ui>
         <div className="flex gap-3">
-          <button onPointerDown={() => game.dropFlares()} className="h-12 w-12 rounded-full border border-amber-300/50 bg-amber-400/10 text-amber-200 text-[9px] tracking-widest active:bg-amber-400/30">FLARE</button>
           <button onPointerDown={() => game.cycleTarget()} className="h-12 w-12 rounded-full border border-yellow-200/50 bg-yellow-300/10 text-yellow-100 text-[9px] tracking-widest active:bg-yellow-300/30">TGT</button>
-          <button onPointerDown={() => game.togglePadlock()} className="h-12 w-12 rounded-full border border-white/40 bg-white/10 text-white text-[9px] tracking-widest active:bg-white/30">VIEW</button>
         </div>
         <div className="flex gap-3 items-end">
           <button onPointerDown={() => game.setBoost(true)} onPointerUp={() => game.setBoost(false)} onPointerCancel={() => game.setBoost(false)} onPointerLeave={() => game.setBoost(false)} className="h-14 w-14 rounded-full border border-cyan-300/50 bg-cyan-400/10 text-cyan-200 text-[9px] tracking-widest active:bg-cyan-400/30">BOOST</button>
@@ -455,40 +484,28 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
 
       {/* Warnings */}
       <div className="absolute inset-x-0 top-[30%] flex flex-col items-center gap-2">
-        {s.incoming && <div className="rounded border border-red-500/70 bg-red-600/20 px-3 py-1 text-sm font-bold tracking-[0.3em] text-red-300 animate-pulse">MISSILE INCOMING · {s.touch ? 'FLARE' : 'F'} FOR FLARES</div>}
+        {s.incoming && <div className="rounded border border-red-500/70 bg-red-600/20 px-3 py-1 text-sm font-bold tracking-[0.3em] text-red-300 animate-pulse">MISSILE INCOMING</div>}
         {s.warning && <div className="rounded border border-orange-400/60 bg-orange-500/15 px-3 py-1 text-xs font-bold tracking-[0.25em] text-orange-200 animate-pulse">{s.warning}</div>}
         {s.jammed && <div className="text-xs tracking-[0.3em] text-red-300 animate-pulse">RADAR JAMMED</div>}
-        {s.repairing && <div className="text-xs tracking-[0.3em] text-green-300">REPAIR DRONES ACTIVE · HOLD STEADY</div>}
-        {s.overheated && <div className="text-xs tracking-[0.3em] text-red-300">LASERS OVERHEATED</div>}
-        {s.hangarPrompt && (
-          <button onClick={() => game.openHangar()} className="pointer-events-auto rounded border border-cyan-300/50 bg-cyan-400/10 px-3 py-1 text-xs tracking-[0.25em] text-cyan-200" data-game-ui>
-            HANGAR · {s.touch ? 'TAP' : 'PRESS H'} TO SWAP SHIPS
-          </button>
-        )}
       </div>
 
       {!s.touch && !s.mouseAim && !s.pad && (
-        <div className="absolute inset-x-0 bottom-44 text-center text-[10px] tracking-[0.25em] text-white/55">CLICK TO FLY WITH THE MOUSE (OR USE THE ARROW KEYS) · ESC RELEASES IT</div>
+        <div className="absolute inset-x-0 bottom-44 text-center text-[10px] tracking-[0.25em] text-white/55">CLICK TO AIM WITH THE MOUSE (OR FLY WITH THE ARROW KEYS) · ESC RELEASES IT</div>
       )}
 
-      {/* Ship status */}
-      <div className="absolute bottom-3 left-3 md:bottom-6 md:left-6 space-y-1.5">
-        <Meter label="SHIELD" value={s.shield} color="#22d3ee" />
-        <Meter label="HULL" value={s.hull} color={s.hull < 30 ? '#f87171' : '#a78bfa'} warn={s.hull < 30} />
-        <Meter label="HEAT" value={s.heat} color={s.overheated ? '#ef4444' : s.heat > 70 ? '#f59e0b' : '#fde68a'} warn={s.overheated} />
-        <Meter label="BOOST" value={s.boost} color="#67e8f9" />
-      </div>
+      {/* Hull, shield and boost are drawn under the minimap (bottom left) by the engine */}
 
-      {/* Weapons */}
+      {/* Weapons and flight, with their keys */}
       <div className={`absolute ${s.touch ? 'top-14 right-3' : 'bottom-6 right-6'} flex flex-col items-end gap-1.5 text-[10px] tracking-[0.2em]`}>
-        <div className="flex items-center gap-2 text-white/70">MISSILES {!s.touch && <Kbd>E</Kbd>}
+        <div className="flex items-center gap-2 text-white/75">GUNS {!s.touch && (s.pad ? <Kbd>A</Kbd> : <><Kbd>CLICK</Kbd><Kbd>SPACE</Kbd></>)} <span className="text-white/40">HOLD</span></div>
+        <div className="flex items-center gap-2 text-white/75">
+          <span className={s.lock === 'locked' ? 'text-red-300' : s.lock === 'locking' ? 'text-amber-200' : ''}>MISSILES{s.lock === 'locked' ? ' · LOCKED' : s.lock === 'locking' ? ' · LOCKING' : ''}</span>
+          {!s.touch && (s.pad ? <Kbd>B</Kbd> : <><Kbd>RIGHT-CLICK</Kbd><Kbd>E</Kbd></>)}
           <div className="flex gap-1">{Array.from({ length: s.maxMissiles }, (_, i) => <span key={i} className={`h-3 w-2.5 -skew-x-12 border ${i < s.missiles ? 'bg-orange-400 border-orange-300 shadow-[0_0_8px_rgba(251,146,60,0.9)]' : 'border-white/20 bg-black/40'}`} />)}</div>
         </div>
-        <div className="flex items-center gap-2 text-white/70"><Flame size={12} className="text-amber-300" /> FLARES {!s.touch && <Kbd>F</Kbd>}
-          <div className="flex gap-1">{Array.from({ length: s.maxFlares }, (_, i) => <span key={i} className={`h-2.5 w-2.5 rounded-full border ${i < s.flares ? 'bg-amber-300 border-amber-200' : 'border-white/20'}`} />)}</div>
-        </div>
-        {!s.touch && <div className="flex items-center gap-2 text-white/60"><Gauge size={12} /> THROTTLE {Math.round(s.throttle * 100)}% · {s.speed} m/s {!s.pad && <><Kbd>W</Kbd><Kbd>S</Kbd></>}</div>}
-        {!s.touch && !s.pad && <div className="text-white/45"><Kbd>C</Kbd> LOOK BACK · <Kbd>R</Kbd> TARGET VIEW {s.padlock ? 'ON' : ''} · <Kbd>V</Kbd> CAMERA · <Kbd>I</Kbd> {s.invertPitch ? 'PULL BACK TO DIVE' : 'PUSH FORWARD TO DIVE'}</div>}
+        <div className="flex items-center gap-2 text-white/75">BOOST {!s.touch && (s.pad ? <Kbd>X</Kbd> : <Kbd>SHIFT</Kbd>)} <span className="tabular-nums text-yellow-200/90">{s.boost}%</span></div>
+        {!s.touch && <div className="flex items-center gap-2 text-white/60"><Gauge size={12} /> {s.speed} m/s · THRUST {s.pad ? <Kbd>RT</Kbd> : <Kbd>W</Kbd>} BRAKE {s.pad ? <Kbd>LT</Kbd> : <Kbd>S</Kbd>}</div>}
+        {!s.touch && !s.pad && <div className="text-white/45">TARGET <Kbd>T</Kbd> · CAMERA <Kbd>V</Kbd> · MAP <Kbd>M</Kbd> · MOUSE SPEED <Kbd>-</Kbd><Kbd>=</Kbd> {s.mouseSens}</div>}
       </div>
 
       {s.touch && <TouchControls game={game} />}

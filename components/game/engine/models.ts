@@ -310,10 +310,11 @@ export function buildHunter(a: Assets) {
   return g;
 }
 
-export function buildCrystal(a: Assets) {
+// A power crystal. `tint` is its glow colour (HDR); `base` the colour of the crystal itself.
+export function buildCrystal(a: Assets, tint: [number, number, number] = [1.6, 0.5, 4.5], base = 0x7c3aed) {
   const g = new THREE.Group();
   const coreMat = new THREE.MeshStandardMaterial({
-    color: 0x7c3aed, emissive: hdr(1.6, 0.5, 4.5), emissiveIntensity: 1, roughness: 0.15, metalness: 0.2, flatShading: true, envMapIntensity: 2,
+    color: base, emissive: hdr(tint[0], tint[1], tint[2]), emissiveIntensity: 1, roughness: 0.15, metalness: 0.2, flatShading: true, envMapIntensity: 2,
   });
   const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.0, 0), coreMat);
   core.scale.set(0.8, 1.35, 0.8);
@@ -321,12 +322,12 @@ export function buildCrystal(a: Assets) {
   g.add(core);
   const shell = new THREE.Mesh(
     new THREE.OctahedronGeometry(1.0, 0),
-    new THREE.MeshBasicMaterial({ color: hdr(0.4, 2.6, 4), wireframe: true, transparent: true, opacity: 0.7 })
+    new THREE.MeshBasicMaterial({ color: hdr(tint[0] * 0.6, tint[1] * 0.6, tint[2] * 0.6), wireframe: true, transparent: true, opacity: 0.7 })
   );
   shell.scale.set(1.3, 2.0, 1.3);
   shell.name = 'shell';
   g.add(shell);
-  g.add(glowSprite(a, hdr(1.4, 0.5, 3.2), 9));
+  g.add(glowSprite(a, hdr(tint[0] * 0.8, tint[1] * 0.8, tint[2] * 0.8), 9));
   return g;
 }
 

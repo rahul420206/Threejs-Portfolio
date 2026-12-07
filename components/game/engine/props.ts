@@ -4,7 +4,8 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 
 // Detailed real-world spacecraft from NASA's 3D Resources (public domain; NASA asks only that its
 // models aren't used to imply endorsement). Draco-compressed GLBs in public/models/nasa.
-export interface Props { iss: THREE.Group; hubble: THREE.Group; shuttle: THREE.Group | null; voyager: THREE.Group }
+// (The Shuttle and Hubble models were dropped: up close they looked too plain next to the ships.)
+export interface Props { iss: THREE.Group; voyager: THREE.Group }
 
 // Centre a model and scale its longest side to `size` world units
 const fit = (o: THREE.Object3D, size: number) => {
@@ -31,8 +32,9 @@ export async function loadProps(low: boolean, pause: () => Promise<void>): Promi
   const loader = new GLTFLoader();
   loader.setDRACOLoader(draco);
   const get = (f: string) => loader.loadAsync(`/models/nasa/${f}.glb`).then(g => g.scene);
-  const [iss, hubble, voyager, shuttle] = await Promise.all([get('iss'), get('hubble'), get('voyager'), low ? Promise.resolve(null) : get('shuttle')]);
+  const [iss, voyager] = await Promise.all([get('iss'), get('voyager')]);
   await pause();
   draco.dispose();
-  return { iss: fit(iss, 300), hubble: fit(hubble, 60), voyager: fit(voyager, 40), shuttle: shuttle ? fit(shuttle, 55) : null };
+  void low;
+  return { iss: fit(iss, 300), voyager: fit(voyager, 40) };
 }

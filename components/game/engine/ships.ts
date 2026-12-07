@@ -43,14 +43,14 @@ const hdr = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, 
 
 export const SHIP_SPECS: Record<ShipKind, { file: string; tex: string; length: number; flame: THREE.Color; edge: THREE.Color; tint?: number }> = {
   player: { file: 'Striker', tex: 'Striker_Blue', length: 9, flame: hdr(1.3, 2.9, 5.2), edge: hdr(1.1, 0.3, 3) },
-  phantom: { file: 'Dispatcher', tex: 'Dispatcher_Purple', length: 15, flame: hdr(3.4, 1.2, 6), edge: hdr(1.6, 0.3, 3.4) },
+  phantom: { file: 'Dispatcher', tex: 'Dispatcher_Purple', length: 19, flame: hdr(3.4, 1.2, 6), edge: hdr(1.6, 0.3, 3.4) },
   wingman: { file: 'Challenger', tex: 'Challenger_Green', length: 10.5, flame: hdr(1.2, 4, 2), edge: hdr(0.3, 1.6, 0.8) },
-  raider: { file: 'Bob', tex: 'Bob_Orange', length: 11, flame: hdr(5, 2, 0.6), edge: hdr(2.4, 0.5, 0.1) },
-  fighter: { file: 'Insurgent', tex: 'Insurgent_Red', length: 13, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
+  raider: { file: 'Bob', tex: 'Bob_Orange', length: 14, flame: hdr(5, 2, 0.6), edge: hdr(2.4, 0.5, 0.1) },
+  fighter: { file: 'Insurgent', tex: 'Insurgent_Red', length: 16, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
   heavy: { file: 'Spitfire', tex: 'Spitfire_Red', length: 17, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
-  bomber: { file: 'Omen', tex: 'Omen_Orange', length: 28, flame: hdr(5, 2.2, 0.6), edge: hdr(2.4, 0.6, 0.1) },
-  ace: { file: 'Zenith', tex: 'Zenith_Red', length: 15, flame: hdr(6, 0.8, 0.8), edge: hdr(3, 0.2, 0.4) },
-  voss: { file: 'Executioner', tex: 'Executioner_Blue', length: 20, flame: hdr(6, 0.6, 1.6), edge: hdr(3, 0.1, 1.2), tint: 0x4a4452 },
+  bomber: { file: 'Omen', tex: 'Omen_Orange', length: 34, flame: hdr(5, 2.2, 0.6), edge: hdr(2.4, 0.6, 0.1) },
+  ace: { file: 'Zenith', tex: 'Zenith_Red', length: 18, flame: hdr(6, 0.8, 0.8), edge: hdr(3, 0.2, 0.4) },
+  voss: { file: 'Executioner', tex: 'Executioner_Blue', length: 25, flame: hdr(6, 0.6, 1.6), edge: hdr(3, 0.1, 1.2), tint: 0x4a4452 },
 };
 
 // What you can fly (swap at the relay's hangar)

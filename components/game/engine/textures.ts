@@ -184,7 +184,7 @@ export function makeReticleTexture(kind: 'far' | 'near' | 'lock') {
 }
 
 // Floating name tag for a skill crystal
-export function makeLabelTexture(text: string) {
+export function makeLabelTexture(text: string, theme: { fill: string; stroke: string; text: string } = { fill: 'rgba(40,12,80,0.72)', stroke: 'rgba(200,150,255,0.95)', text: '#f3e8ff' }) {
   const c = document.createElement('canvas');
   const g = c.getContext('2d')!;
   const font = "600 44px 'Fira Code', ui-monospace, monospace";
@@ -193,8 +193,8 @@ export function makeLabelTexture(text: string) {
   c.width = w;
   c.height = 80;
   g.font = font;
-  g.fillStyle = 'rgba(40,12,80,0.72)';
-  g.strokeStyle = 'rgba(200,150,255,0.95)';
+  g.fillStyle = theme.fill;
+  g.strokeStyle = theme.stroke;
   g.lineWidth = 3;
   const r = 36;
   g.beginPath();
@@ -205,7 +205,7 @@ export function makeLabelTexture(text: string) {
   g.closePath();
   g.fill();
   g.stroke();
-  g.fillStyle = '#f3e8ff';
+  g.fillStyle = theme.text;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(text, w / 2, 42);

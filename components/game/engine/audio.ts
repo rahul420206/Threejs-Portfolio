@@ -31,6 +31,7 @@ export const gsfx = {
   },
   enemyShot: () => { if (!playSample('enemyLaser', { volume: 0.12, rate: 0.85, jitter: 0.1 })) tone('square', 320, 110, 0.16, 0.022); },
   explosion: (size = 1) => {
+    if (!Number.isFinite(size)) size = 1;
     if (playSample('crunch', { volume: Math.min(0.7, 0.3 + size * 0.09), rate: Math.max(0.7, 1.15 - size * 0.08), reverb: 0.15 })) {
       if (size >= 1.5) playSample('deepBoom', { volume: Math.min(0.85, 0.25 + size * 0.12), rate: Math.max(0.6, 1.0 - size * 0.06), reverb: 0.25 });
       if (size >= 3) playSample('smash', { volume: Math.min(0.6, size * 0.1), rate: 0.85, duration: 2.5, reverb: 0.2 });
@@ -88,6 +89,8 @@ export const gsfx = {
     bandNoise(1.0, 0.2, 300, 5000, 0.7);
   },
   ui: () => tone('triangle', 520, 780, 0.08, 0.06),
+  // An asteroid smashed: the film-style rock break from the portfolio, scaled by size (1 small .. 3 huge)
+  rock: (size = 1.5) => { if (!playSample('rockHit', { volume: 0.35 + size * 0.12, rate: 1.1 - size * 0.12, jitter: 0.08 })) noise(0.4 + size * 0.2, 0.2, 700 + size * 200); if (size > 1.8) playSample('deepBoom', { volume: 0.25 + size * 0.08, rate: 0.95 - size * 0.06 }); },
   hitTick: () => tone('square', 2400, 1900, 0.025, 0.012),
   shard: () => tone('sine', 1500 + Math.random() * 500, 2400, 0.06, 0.025),
   powerup: () => {

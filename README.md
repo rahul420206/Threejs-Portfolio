@@ -33,31 +33,37 @@ Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the ca
 
 **The story (original):** the Lattice Key opens every colony's shields and jump gates. Tonight the relay's own test pilot, **Dax Corren**, steals it and runs to sell it to Warlord **Kael Voss**. You're Nova, with your wingman **Juno Reyes** and **Commander Hale** on the radio. Three acts, each a pursuit, with a hyperspace jump between them (shown on a galaxy route):
 
-1. **The traitor** (Perihelion Relay): Dax bolts in a stolen prototype through the asteroid field off the relay, and raiders drop in to escort him. Bring him down. With his last breath he fires the key off in a courier pod that jumps away.
+1. **The traitor** (Perihelion Relay): the opening cutscene shows the theft. The relay's vault blows open, alarms flash red, and Dax breaks out of the bay in a stolen prototype with the key slung under his ship, firing back at the station as he streaks off into the asteroid field. Raiders drop in to escort him. Bring him down. With his last breath he fires the key off in a courier pod, and the film cuts to Voss waiting in the Cinder Expanse as it drops out of hyperspace beside him.
 2. **The courier** (Cinder Expanse): a gunship tows the pod through a burning nebula and past a dreadnought whose guns open up as you go by. Destroy it, and watch Voss himself swoop in, snatch the key and jump.
 3. **The trench** (Kepler Belt): run Voss down an old mining trench while he drops mines and two Black Talon aces join him. Finish him and bring the key home.
 
 **How it plays:**
-- **Free flight with GTA V's jet controls and flight model.** The keys are GTA's: W thrust, S brake, A/D rudder, and the mouse (or the arrow keys, standing in for GTA's numpad) pitches and rolls. Pushing forward dives, as in GTA; press I to invert. The handling follows the fields of GTA V's `handling.meta` flying data: thrust builds while you hold W and winds back to cruise when you let go, roll is quick and the rudder slow, a banked ship turns by itself, the wings level out when you centre the stick, and the ship slides a little in hard turns.
-- **A GTA-style follow camera** sits behind and above you and swings round after the ship with a lag, keeping the horizon level. Hold C to look back, R frames the target, V changes the distance, and the right stick looks around.
+- **GTA V's jet controls and flight model.** W thrust, S brake, A/D rudder, and the arrow keys (standing in for GTA's numpad) pitch and roll; pushing forward dives, as in GTA (press I to invert). The handling follows the fields of GTA V's `handling.meta` flying data: thrust builds while you hold W and winds back to cruise when you let go, roll is quick and the rudder slow, a banked ship turns by itself, the wings level out when you centre the stick, and the ship slides a little in hard turns.
+- **The mouse aims, like a shooter.** Moving the mouse turns the nose by an amount in proportion to how far you moved it, and only that far, so the ship goes where you point it and stops there (no drifting, no runaway banking). It slows down a little while the crosshair is on the target. `-` and `=` set the mouse speed (remembered).
+- **A CS:GO-style crosshair** (four ticks and a centre dot) sits where your guns converge, at the target's range, so what's under it is what you hit. It turns red when you're on target, opens up while you fire, and flashes a hit marker when your shots land. Hold the button and the guns keep firing; they never overheat.
+- **Lock-on missiles, as in GTA:** keep the target near the crosshair and a box tightens round him with a rising beep until it says LOCKED. A locked missile is fast enough to always catch him. Fired without a lock, it just flies straight.
+- **A GTA-style follow camera** sits behind and above you and swings round after the ship with a lag, keeping the horizon level. V changes the distance; on a controller the right stick looks around.
 - **The enemy is always ahead of you.** The target and his escorts fly a route with only gentle bends (never a sharp turn) and shoot back over their shoulders, so you never have to turn round. The route is invisible: there are no lanes or guide lights. Fly wherever you like, but the target runs through the thick of the asteroid field, so that's where the chase is.
-- **Keep him in range:** he's faster than your cruise speed and slower than full throttle. Hold W to keep up and **boost** to close in; right on his tail he guns it, so you can't overtake him. Every rock you clip costs you speed. The **range meter** shows how close you are; stay too far back for seven seconds and he escapes.
-- **Asteroids and mines:** shoot them or fly round them. Four **skill crystals** per act float near the route; fly through them to refill your shield and missiles.
+- **Keep him in range:** he's faster than your cruise speed and slower than full throttle. Hold W to keep up and **boost** to close in; right on his tail he guns it, so you can't overtake him. The **range meter** shows how close you are; stay too far back for seven seconds and he escapes.
+- **Asteroids break:** shoot any rock in the field and it bursts apart (pebbles take a couple of shots, boulders a burst), clearing your way. Ram one and it shatters too, but it hurts (more the bigger it is) and costs you speed.
+- **Nothing recharges on its own.** Your shield and hull only come back from **power crystals**: twelve per act along the route, each named after one of the portfolio's skills. Blue tops up your shield, green repairs the hull, yellow refills boost and orange reloads two missiles. Some sit right on the racing line, others off to the side among the rocks, worth the detour when you're hurting. Boost refills only slowly on its own. Play badly and you run out.
+- **GTA-style minimap** (bottom left): it turns with you, shows the asteroid belt, rocks, crystals, enemies and a purple GPS line along the route to the target (a pulsing star), with hull (green), shield (blue) and boost (yellow) bars underneath. **M** opens the full map, with a legend.
+- **Every control is labelled** on screen next to what it does (guns, missiles, boost, thrust and brake, target, camera, map, mouse speed).
 - **Voiced cutscenes and radio:** every line is spoken. Characters tell you what just happened and what to do next. Cutscene lines play clean; in flight they come through a cockpit radio filter with a squelch click. Each character has a **talking hologram portrait** whose mouth moves with their voice.
 - **Hangar:** pick the Striker (interceptor), Challenger (heavy fighter) or Phantom (fastest boost) from the title screen.
-- **Lock-on missiles**, a **lead pip**, gentle aim assist, visible damage (smoke, fire, sparks, death spirals), checkpoints at each act, Cadet/Pilot/Ace difficulty, rank and a local leaderboard.
+- Visible damage (smoke, fire, sparks, death spirals), checkpoints at each act, Cadet/Pilot/Ace difficulty, rank and a local leaderboard.
 
 | | Desktop (GTA V layout) | Gamepad (GTA V layout) | Touch |
 |---|---|---|---|
-| Pitch and roll | Mouse after clicking the game, or arrows / numpad 8-5-4-6 | Left stick | Left thumb drag |
-| Thrust / brake | W / S | RT / LT | |
+| Aim | Mouse after clicking the game (`-` / `=` speed) | | |
+| Pitch and roll | Arrows / numpad 8-5-4-6 | Left stick | Left thumb drag |
+| Thrust / brake | W / S | RT / LT | (automatic) |
 | Rudder | A / D | LB / RB | |
 | Boost | Shift | X | BOOST |
-| Guns | Hold click or Space | A | FIRE |
+| Guns (hold) | Click or Space | A | FIRE |
 | Missile (lock first) | Right-click or E | B | MSL |
-| Flares | F | D-pad down | FLARE |
 | Next target | T or middle-click | Y | TGT |
-| Look back / target view / camera | C (hold) / R / V | R3 / D-pad up / D-pad right | VIEW |
+| Camera distance / look around | V | D-pad right / right stick | |
 | Invert pitch | I | | |
 | Skip a cutscene | Space or click | | Tap |
 | Map / pause | M / Esc (Esc also releases the mouse) | Back / Start | buttons |
@@ -66,7 +72,7 @@ Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the ca
 - Starfighters from Quaternius' *Ultimate Spaceships* pack and sound effects from Kenney's *Sci-fi Sounds* and *Impact Sounds*, all **CC0** (public domain). Models in `public/models` (OBJ + 1024px textures), sounds in `public/sounds` (AAC).
 - **High-detail starfighters (optional):** `scripts/ship-models.mjs` installs detailed CC-BY 4.0 models from Sketchfab (original designs, credited on the title screen and in `public/models/hd/CREDITS.txt`), slimmed down for the web. Sketchfab only lets signed-in users download, so run it with your own free account's API token: `SKETCHFAB_TOKEN=... node scripts/ship-models.mjs`. Any ship without one keeps its Quaternius model.
 - **Voices** were generated with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), an open-source text-to-speech model under the Apache 2.0 licence: free, no account, no API. The 44 lines are in `public/voice` (AAC, about 1 MB). To change a line, edit `components/game/engine/story.ts` and regenerate the files with [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) using the voice listed in `VOICE_CAST`. A line without a recording still shows as a subtitle.
-- The ISS, Space Shuttle, Hubble and Voyager are from [NASA's 3D Resources](https://science.nasa.gov/3d-resources/) (free to use; NASA doesn't endorse this project). They're Draco-compressed glTF in `public/models/nasa`, decoded with the Draco decoder in `public/draco`.
+- The ISS (the relay) and Voyager are from [NASA's 3D Resources](https://science.nasa.gov/3d-resources/) (free to use; NASA doesn't endorse this project). They're Draco-compressed glTF in `public/models/nasa`, decoded with the Draco decoder in `public/draco`.
 - The asteroid smash uses *Rock Breaking* by the Blender Foundation and booms from *Boom Pack 1* by dklon, both [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) from OpenGameArt; attribution is in `public/sounds/CREDITS.txt`.
 - The character portraits, dreadnought, planet, nebula, rocks and effects are drawn in code. Everything loads only when someone opens the game.
 
