@@ -104,6 +104,7 @@ export default function Assistant() {
     if (id === 'copy-email') { navigator.clipboard?.writeText(PROFILE.email).catch(() => undefined); setCopied(true); setTimeout(() => setCopied(false), 1600); return; }
     if (id === 'resume') { window.open(PROFILE.links.resume, '_blank', 'noopener'); return; }
     if (id === 'linkedin') { window.open(PROFILE.links.linkedin, '_blank', 'noopener'); return; }
+    if (id === 'xtract') { window.open(PROFILE.links.xtract, '_blank', 'noopener'); return; }
     if (id === 'github') { window.open(PROFILE.links.github, '_blank', 'noopener'); return; }
     if (id === 'play') { setOpen(false); setTimeout(openGame, 200); }
   }, [warpTo, openGame]);

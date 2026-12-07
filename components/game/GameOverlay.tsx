@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Volume2, VolumeX, RotateCcw, FolderGit2, FileText, Mail, Link2, Trophy, Pause, Play, Rocket, Gamepad2, Map as MapIcon, Crosshair, Gauge, ArrowRight } from 'lucide-react';
+import { X, Volume2, VolumeX, RotateCcw, FolderGit2, FileText, Mail, Link2, Trophy, Pause, Play, Rocket, Gamepad2, Map as MapIcon, Crosshair, Gauge, ArrowRight, Home } from 'lucide-react';
 import { useGame, ALL_SKILLS } from './GameContext';
 import { Game } from './engine/Game';
 import { MapBlip, Snapshot } from './engine/store';
@@ -139,6 +139,14 @@ const Title = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => voi
       className="absolute inset-0 flex flex-col justify-end p-5 md:p-12 pointer-events-none overflow-y-auto"
       style={{ background: 'linear-gradient(to top, rgba(2,2,8,0.92) 0%, rgba(2,2,8,0.35) 52%, transparent 75%)' }}
     >
+      <button
+        onClick={onExit}
+        data-game-ui
+        aria-label="Close the game and go back to the portfolio"
+        className="pointer-events-auto absolute right-4 top-4 md:right-8 md:top-8 flex items-center gap-2 rounded-full border border-white/20 bg-black/55 px-4 py-2.5 font-mono text-xs tracking-[0.2em] text-gray-200 backdrop-blur-sm hover:border-red-400/60 hover:text-white transition-colors"
+      >
+        <X size={16} /> CLOSE GAME {!s.touch && <Kbd>ESC</Kbd>}
+      </button>
       <div className="max-w-2xl pointer-events-auto" data-game-ui>
         <p className="font-mono text-[11px] md:text-xs tracking-[0.4em] text-cyan-300/80">RAHUL MATTA PRESENTS</p>
         <h1 className="mt-2 text-5xl md:text-8xl font-extrabold tracking-tight text-white leading-none drop-shadow-[0_0_30px_rgba(139,92,246,0.6)]">PERIHELION</h1>
@@ -182,7 +190,7 @@ const Title = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => voi
 
         <div className="mt-6 flex flex-wrap gap-x-4 gap-y-2 font-mono text-[11px] text-gray-400">
           {s.touch ? (
-            <><span>Left thumb: fly</span><span>Right side: fire, missile, boost, flares</span></>
+            <><span>Left thumb: fly</span><span>Right side: fire, missile, boost</span></>
           ) : s.pad ? (
             <><span className="flex items-center gap-1.5"><Gamepad2 size={13} /> Controller (GTA V jet layout)</span><span><Kbd>L-STICK</Kbd> pitch &amp; roll</span><span><Kbd>RT</Kbd> thrust</span><span><Kbd>LT</Kbd> brake</span><span><Kbd>LB/RB</Kbd> rudder</span><span><Kbd>A</Kbd> guns</span><span><Kbd>B</Kbd> missile</span><span><Kbd>X</Kbd> boost</span><span><Kbd>Y</Kbd> target</span><span><Kbd>R-STICK</Kbd> look</span></>
           ) : (
@@ -311,7 +319,8 @@ const Victory = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => v
   if (!r) return null;
   return (
     <motion.div key="victory" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ delay: 0.5 }} className="absolute inset-0 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[3px] pointer-events-auto" data-game-ui>
-      <motion.div initial={{ scale: 0.9, y: 30 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', damping: 18, stiffness: 200, delay: 0.6 }} className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#0a0a12]/90 p-6 md:p-8 shadow-[0_0_60px_rgba(139,92,246,0.35)]">
+      <motion.div initial={{ scale: 0.9, y: 30 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', damping: 18, stiffness: 200, delay: 0.6 }} className="relative w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#0a0a12]/90 p-6 md:p-8 shadow-[0_0_60px_rgba(139,92,246,0.35)]">
+        <button onClick={onExit} aria-label="Close the game and go back to the portfolio" title="Back to portfolio (Esc)" className="absolute right-3 top-3 rounded-full border border-white/15 bg-black/40 p-2 text-gray-400 hover:border-white/40 hover:text-white transition-colors"><X size={18} /></button>
         <div className="grid gap-6 md:grid-cols-[1fr_15rem]">
           <div>
             <p className="font-mono text-xs tracking-[0.3em] text-cyan-300">THE KEY IS HOME · {DIFFICULTY[s.difficulty].label.toUpperCase()}</p>
@@ -345,11 +354,12 @@ const Victory = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => v
           </div>
         </div>
         <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-3">
-          <button onClick={() => game.start(1)} className={`${btn} border-cyan-400/50 text-cyan-200 hover:bg-cyan-400/10`}><RotateCcw size={15} /> Fly again</button>
+          <button onClick={() => game.start(1)} className={`${btn} md:col-span-2 border-cyan-400/50 text-cyan-200 hover:bg-cyan-400/10`}><RotateCcw size={15} /> Fly again</button>
+          <button onClick={onExit} className={`${btn} md:col-span-2 border-white/30 bg-white/[0.04] text-white hover:border-white/60 hover:bg-white/10`}><Home size={15} /> Back to portfolio</button>
           <button onClick={() => { onExit(); scrollToSection('projects'); }} className={`${btn} border-white/15 text-gray-200 hover:border-white/40`}><FolderGit2 size={15} /> Projects</button>
           {resumeUrl && <a href={resumeUrl} target="_blank" rel="noreferrer" className={`${btn} border-white/15 text-gray-200 hover:border-white/40`}><FileText size={15} /> Résumé</a>}
           <button onClick={share} className={`${btn} border-white/15 text-gray-200 hover:border-white/40`}><Link2 size={15} /> {copied ? 'Copied!' : 'Share'}</button>
-          <button onClick={() => { onExit(); scrollToSection('contact'); }} className={`${btn} col-span-2 md:col-span-4 border-primary/50 text-violet-200 hover:bg-primary/10`}><Mail size={15} /> Get in touch</button>
+          <button onClick={() => { onExit(); scrollToSection('contact'); }} className={`${btn} border-primary/50 text-violet-200 hover:bg-primary/10`}><Mail size={15} /> Get in touch</button>
         </div>
       </motion.div>
     </motion.div>

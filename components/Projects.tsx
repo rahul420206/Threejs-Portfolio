@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ExternalLink, Github, FolderOpen, Database, Brain, Globe, Server, X, ScanText, Gamepad2, Play } from 'lucide-react';
+import { ExternalLink, Github, FolderOpen, Database, Brain, Globe, Server, X, ScanText, Gamepad2, Play, ShoppingBag } from 'lucide-react';
 import { FEATURED_PROJECTS, RESEARCH, ProjectInfo } from '../profile';
 import { useGame } from './game/GameContext';
 
@@ -67,9 +67,14 @@ const ProjectCard = ({ project, index }: { project: ProjectInfo, index: number }
           <div className="p-2 bg-white/5 rounded-lg border border-white/10 group-hover:border-purple-500/30 transition-colors">
             <Icon className={`w-6 h-6 ${project.accent}`} />
           </div>
-          {project.badge && (
+          {project.badge && (project.links.marketplace ? (
+            <a href={project.links.marketplace} target="_blank" rel="noopener noreferrer" title="Open the Microsoft Marketplace listing"
+               className="inline-flex items-center gap-1.5 text-[10px] font-mono tracking-wider uppercase px-2.5 py-1 rounded-full border border-cyan-400/50 bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25 hover:border-cyan-300 transition-colors">
+              <ShoppingBag size={12} /> {project.badge} <ExternalLink size={11} />
+            </a>
+          ) : (
             <span className="text-[10px] font-mono tracking-wider uppercase px-2 py-1 rounded-full border border-cyan-400/30 bg-cyan-400/10 text-cyan-200">{project.badge}</span>
-          )}
+          ))}
         </div>
         <div className="flex gap-2">
           {project.links.play && (

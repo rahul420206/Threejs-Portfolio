@@ -1,4 +1,4 @@
-import React, { useRef, useMemo, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useMemo, useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import { Canvas, useFrame, useThree, ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { makeRockGeometry, makeRockTextures } from './game/engine/rock';
@@ -413,20 +413,29 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
   const spin = useRef(new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.4));
   const limit = useRef(40);
   const gone = useRef(false);
-  // The intro rock comes at you out of deep space with a whoosh that builds as it closes in.
+  // The intro rock comes at you out of deep space with a deep, grinding rumble that builds as it
+  // closes in and swells as it tumbles, then a heavy whoomph as it goes past (see flyby in utils/sound).
   // (Browsers keep sound off until the first click or key press; from then on it's heard.)
   const whoosh = useRef<ReturnType<typeof flyby>>(null);
   useEffect(() => () => { whoosh.current?.pass(0.3); }, []);
 
-  useEffect(() => {
+  // Placed in a layout effect, which runs before the next frame is drawn. (A plain effect can run
+  // after it, and for that one frame the rock sat at the origin, right in front of the camera,
+  // filling the whole screen: the "flash of a giant asteroid" on load and when new rocks spawn.)
+  useLayoutEffect(() => {
     const m = ref.current;
     if (!m) return;
     rockRegistry.add(m);
     m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
     if (intro) {
-      // Out of the centre of deep space, straight at the camera
-      m.position.set((Math.random() - 0.5) * viewport.width * 0.5, (Math.random() - 0.5) * viewport.height * 0.5, -60);
-      vel.current.set(0, 0, 10);
+      // Out of the centre of deep space, straight at you, then sweeping just past the camera. It's
+      // aimed to miss by a little more than its own size: flying through the camera would put you
+      // inside the rock for a few frames, where its faces vanish and it blinks out like a glitch.
+      const side = Math.random() < 0.5 ? -1 : 1;
+      m.position.set(side * (0.2 + Math.random() * 0.4), (Math.random() - 0.5) * 0.6, -60);
+      const arrive = (camera.position.z - m.position.z) / 10; // seconds until it reaches the camera
+      const passX = side * (2.9 + Math.random() * 0.6), passY = (Math.random() - 0.5) * 1.4;
+      vel.current.set((passX - m.position.x) / arrive, (passY - m.position.y) / arrive, 10);
       spin.current.set(0.5, 0.5, 0.1);
       return () => { rockRegistry.delete(m); };
     }
@@ -459,7 +468,7 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
       whoosh.current ??= flyby();
       const to = m.position.distanceTo(camera.position);
       const closing = vel.current.z + warpDrive.level * VMAX;
-      whoosh.current?.update(to, closing, THREE.MathUtils.clamp(m.position.x / 1.2, -1, 1));
+      whoosh.current?.update(to, closing, THREE.MathUtils.clamp(m.position.x / 1.2, -1, 1), m.rotation.x + m.rotation.y);
       if (m.position.z > camera.position.z - 0.2) whoosh.current?.pass(1.1); // it's gone past: the pitch drops away
     }
     if (Math.abs(m.position.x) > limit.current || Math.abs(m.position.y) > limit.current || m.position.z > 4) {

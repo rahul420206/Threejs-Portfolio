@@ -20,6 +20,7 @@ export interface Experience {
   period: string;
   description: string[];
   technologies: string[];
+  link?: { label: string; url: string };
 }
 
 export interface SkillCategory {

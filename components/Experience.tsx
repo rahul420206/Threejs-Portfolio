@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { motion, useScroll, useTransform } from 'framer-motion';
 import { EXPERIENCE, EDUCATION } from '../constants';
 import { CERTIFICATIONS } from '../profile';
-import { Briefcase, GraduationCap, BadgeCheck, ExternalLink } from 'lucide-react';
+import { Briefcase, GraduationCap, BadgeCheck, ExternalLink, ArrowUpRight, ShoppingBag } from 'lucide-react';
 
 const Experience = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -74,6 +74,16 @@ const Experience = () => {
                       </li>
                     ))}
                   </ul>
+                  {job.link && (
+                    <a
+                      href={job.link.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mb-6 inline-flex items-center gap-2 rounded-full border border-cyan-400/40 bg-cyan-400/10 px-4 py-2 text-sm font-medium text-cyan-100 hover:bg-cyan-400/20 hover:border-cyan-300/60 transition-colors"
+                    >
+                      <ShoppingBag size={15} /> {job.link.label} <ArrowUpRight size={15} />
+                    </a>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     {job.technologies.map(tech => (
                       <span key={tech} className="text-xs font-mono text-gray-500 border border-white/5 px-2 py-1 rounded group-hover:border-primary/20 transition-colors">
@@ -128,7 +138,10 @@ const Experience = () => {
               <>
                 <div className="flex items-start justify-between gap-3">
                   <h4 className="text-base md:text-lg font-semibold text-white leading-snug">{c.name}</h4>
-                  {c.url && <ExternalLink size={16} className="shrink-0 text-gray-500 group-hover:text-primary" />}
+                  <div className="flex shrink-0 items-center gap-2">
+                    {c.code && <span className="rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-xs font-semibold tracking-wider text-violet-200">{c.code}</span>}
+                    {c.url && <ExternalLink size={16} className="text-gray-500 group-hover:text-primary" />}
+                  </div>
                 </div>
                 <div className="mt-2 text-sm text-gray-400">{c.issuer} · <span className="text-primary font-mono">{c.date}</span></div>
               </>

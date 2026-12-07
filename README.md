@@ -21,7 +21,7 @@ The background uses the same rock generator as the game (`components/game/engine
 
 Click an asteroid (anywhere on the page, even over the text) to shatter it into tumbling fragments with a dust cloud and an impact flash. The sound is a film-style smash: a real recording of rock breaking apart, layered with a deep cinematic boom and a low sub rumble, through a soft reverb so it rings out instead of cutting off. To use your own sound instead (for example one you downloaded from Pixabay), save it as `public/sounds/asteroid-break.mp3`.
 
-Asteroids are lit by the page: when a rock drifts near violet headings or accents, its edge picks up a violet rim light on the side facing the text (a fresnel rim, the usual technique for this in three.js), fading as it moves away. White text leaves rocks as they are. Stars are drawn at infinity, so a rock always covers them. In hyperspace, rocks whip past with the stars. The first rock comes straight out of the centre of deep space at you, with a fly-by whoosh that swells as it closes in, pans with it and drops in pitch as it rushes past (browsers keep sound off until the visitor's first click or key press).
+Asteroids are lit by the page: when a rock drifts near violet headings or accents, its edge picks up a violet rim light on the side facing the text (a fresnel rim, the usual technique for this in three.js), fading as it moves away. White text leaves rocks as they are. Stars are drawn at infinity, so a rock always covers them. In hyperspace, rocks whip past with the stars. The first rock comes out of the centre of deep space straight at you and sweeps just past the camera. Its sound is built to match: a deep, beating bass drone for its mass that grows with its size on screen, a crackle of grinding stone that swells as it tumbles, a low roar in the last few metres, and a heavy pass-by "whoomph" with the pitch falling away, all panned with the rock (browsers keep sound off until the visitor's first click or key press).
 
 ### ☄️ Comets
 
@@ -31,7 +31,7 @@ Once in a while (every few minutes) a comet streaks across the sky the way films
 
 Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the camera and the stars stretch into lightspeed. While the game loads you rush through deep space: dense star streaks and dust tear past, with faint nebula colour sweeping by at the edges of the frame and nothing blocking the view ahead. You drop out beside the Perihelion Relay. Coming back runs the trip in reverse.
 
-**The story (original):** the Lattice Key opens every colony's shields and jump gates. Tonight the relay's own test pilot, **Dax Corren**, steals it and runs to sell it to Warlord **Kael Voss**. You're Nova, with your wingman **Juno Reyes** and **Commander Hale** on the radio. Three acts, each a pursuit, with a hyperspace jump between them (shown on a galaxy route):
+**The story (original):** the Lattice Key opens every colony's shields and jump gates. Tonight the relay's own test pilot, **Dax Corren**, steals it and runs to sell it to Warlord **Kael Voss**. You're Nova, with your wingman **Juno Reyes** and **Commander Hale** on the radio. Three acts, each a pursuit, with a hyperspace jump between them (shown on a galaxy route): the drive spools up, you ride a swirling tunnel of light for a few seconds, then drop out at the next system.
 
 1. **The traitor** (Perihelion Relay): the opening cutscene shows the theft. The relay's vault blows open, alarms flash red, and Dax breaks out of the bay in a stolen prototype with the key slung under his ship, firing back at the station as he streaks off into the asteroid field. Raiders drop in to escort him. Bring him down. With his last breath he fires the key off in a courier pod, and the film cuts to Voss waiting in the Cinder Expanse as it drops out of hyperspace beside him.
 2. **The courier** (Cinder Expanse): a gunship tows the pod through a burning nebula and past a dreadnought whose guns open up as you go by. Destroy it, and watch Voss himself swoop in, snatch the key and jump.
@@ -78,7 +78,7 @@ Hit **Play Game** (or press **G**, or open `/?play`): the page flies past the ca
 
 **Under the hood:** own Three.js renderer with an HDR pipeline (bloom, lens flare, motion blur, colour grade, ACES); shaders compile in parallel while the page is in hyperspace; endless procedural pursuit routes (smooth heading and climb waves, with straight stretches for set pieces) with an asteroid field that recycles around you as you fly; voice-overs through a Web Audio radio chain with an analyser driving the lip sync; per-frame HUD (radar, brackets, lead pip) drawn on a 2D canvas so React only re-renders a few times a second; dynamic resolution on slow GPUs.
 
-Code: `components/game/engine/Game.ts` (engine, pursuits, cutscenes, locations), `chase.ts` (pursuit routes), `voice.ts` (voice-over playback), `story.ts` (script, cast, voices), `ships.ts` (models + flyable ships), `props.ts` (NASA spacecraft), `fx.ts` (particles, bolts, engine trails), `GameOverlay.tsx` (HUD, cutscene letterbox, hangar, galaxy route), `Portrait.tsx` (hologram portraits).
+Code: `components/game/engine/Game.ts` (engine, pursuits, cutscenes, locations), `chase.ts` (pursuit routes), `voice.ts` (voice-over playback), `story.ts` (script, cast, voices), `ships.ts` (models + flyable ships), `props.ts` (NASA spacecraft), `fx.ts` (particles, bolts, engine trails), `hyperspace.ts` (the tunnel between star systems), `GameOverlay.tsx` (HUD, cutscene letterbox, hangar, galaxy route), `Portrait.tsx` (hologram portraits).
 
 ### ⚡ Hyperspace navigation
 
@@ -86,7 +86,7 @@ Clicking a nav link jumps to hyperspace using the stars that are actually on scr
 
 ### 💬 Contact form (free, no backend)
 
-A real form with validation, a spam honeypot and a success state. It posts to **Netlify Forms** (free, unlimited submissions on the free plan). If sending fails, the visitor's message is kept and they get a one-click email fallback. On any other host, set `VITE_WEB3FORMS_KEY` (free key from web3forms.com) to deliver through Web3Forms instead.
+A real form with validation, a spam honeypot and a success state. Easter egg: sending a message launches a little rocket off the Send button, trailing flame and smoke, which bursts into stars as the message "reaches orbit"; the success card then shows it circling a tiny planet (skipped for visitors who prefer reduced motion). It posts to **Netlify Forms** (free, unlimited submissions on the free plan). If sending fails, the visitor's message is kept and they get a one-click email fallback. On any other host, set `VITE_WEB3FORMS_KEY` (free key from web3forms.com) to deliver through Web3Forms instead.
 
 **One-time setup on Netlify:** Project → Forms → **Enable form detection**, then redeploy. Under Forms → Form notifications, add an email notification so messages land in your inbox. The static copy Netlify scans is `public/__forms.html`; keep its field names in sync with `components/Contact.tsx`.
 
@@ -136,6 +136,7 @@ components/
   WarpContext.tsx        the warp drive shared by nav, game launch and landing
   Assistant.tsx          chatbot window (chat/brain.ts is its offline brain)
   Contact.tsx            contact form
+  LaunchFx.tsx           the rocket launch when a message is sent
   Navbar / Hero / Skills / Experience / Projects
 netlify/functions/chat.mts optional AI replies for the chatbot (/api/chat)
 public/__forms.html      static form skeleton for Netlify Forms detection

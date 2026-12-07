@@ -12,6 +12,7 @@ export const PROFILE = {
     github: 'https://github.com/rahul420206',
     linkedin: 'https://linkedin.com/in/rahul-matta-a42585200/',
     resume: 'https://drive.google.com/file/d/1ytg8Qm2kMZ2_iNlhw0-3m_Po19yupGB5/view',
+    xtract: 'https://marketplace.microsoft.com/en-us/product/synapx.xtract_azure_app',
   },
   availability: 'Open to collaborations, freelance work and conversations about interesting roles.',
 };
@@ -37,7 +38,7 @@ export const SKILL_GROUPS: SkillGroup[] = [
   },
 ];
 
-export interface Job { company: string; role: string; period: string; description: string[]; technologies: string[] }
+export interface Job { company: string; role: string; period: string; description: string[]; technologies: string[]; link?: { label: string; url: string } }
 
 export const JOBS: Job[] = [
   {
@@ -52,6 +53,7 @@ export const JOBS: Job[] = [
       'Also evaluating AI gateways for multi-model routing and cost tracking, and building Claude (MCP) connectors that let AI agents run back-office workflows.',
     ],
     technologies: ['Python', 'React', 'TypeScript', '.NET 8', 'Azure OpenAI', 'AI Foundry', 'Container Apps', 'Azure SQL', 'Entra ID', 'Terraform', 'Bicep', 'GitHub Actions', 'Claude / MCP'],
+    link: { label: 'Xtract on Microsoft Marketplace', url: PROFILE.links.xtract },
   },
   {
     company: 'Codetru',
@@ -86,17 +88,18 @@ export const EDUCATION_LIST = [
   },
 ];
 
-// Add a `url` (e.g. the Credly badge link) to make a certification clickable
-export const CERTIFICATIONS: { name: string; issuer: string; date: string; url?: string }[] = [
-  { name: 'Claude Certified Architect – Professional', issuer: 'Anthropic', date: 'Nov 2026' },
-  { name: 'Claude Certified Developer – Foundations', issuer: 'Anthropic', date: 'Nov 2026' },
-  { name: 'Claude Certified Associate – Foundations', issuer: 'Anthropic', date: 'Nov 2026' },
-  { name: 'Claude Certified Architect – Foundations', issuer: 'Anthropic', date: 'Sep 2026' },
+// Add a `url` (e.g. the Credly badge link) to make a certification clickable.
+// `code` is the exam passed for it.
+export const CERTIFICATIONS: { name: string; issuer: string; date: string; code?: string; url?: string }[] = [
+  { name: 'Claude Certified Architect – Professional', issuer: 'Anthropic', date: 'Nov 2026', code: 'CCAR-P' },
+  { name: 'Claude Certified Developer – Foundations', issuer: 'Anthropic', date: 'Nov 2026', code: 'CCDV-F' },
+  { name: 'Claude Certified Associate – Foundations', issuer: 'Anthropic', date: 'Nov 2026', code: 'CCAO-F' },
+  { name: 'Claude Certified Architect – Foundations', issuer: 'Anthropic', date: 'Sep 2026', code: 'CCAR-F' },
   { name: 'SQL AI Developer Associate', issuer: 'Microsoft', date: 'Aug 2026' },
-  { name: 'Azure AI Engineer Associate', issuer: 'Microsoft', date: 'Jun 2026' },
-  { name: 'GitHub Foundations', issuer: 'GitHub', date: 'Jun 2026' },
-  { name: 'Azure Fundamentals', issuer: 'Microsoft', date: 'Jun 2026' },
-  { name: 'Azure AI Fundamentals', issuer: 'Microsoft', date: 'Jun 2026' },
+  { name: 'Azure AI Engineer Associate', issuer: 'Microsoft', date: 'Jun 2026', code: 'AI-102' },
+  { name: 'GitHub Foundations', issuer: 'GitHub', date: 'Jun 2026', code: 'GH-900' },
+  { name: 'Azure Fundamentals', issuer: 'Microsoft', date: 'Jun 2026', code: 'AZ-900' },
+  { name: 'Azure AI Fundamentals', issuer: 'Microsoft', date: 'Jun 2026', code: 'AI-900' },
 ];
 
 export interface ProjectInfo {
@@ -105,7 +108,7 @@ export interface ProjectInfo {
   tags: string[];
   icon: 'brain' | 'database' | 'server' | 'scan' | 'gamepad';
   accent: string;
-  links: { demo?: string; repo?: string; play?: boolean };
+  links: { demo?: string; repo?: string; play?: boolean; marketplace?: string };
   badge?: string;
 }
 
@@ -116,7 +119,7 @@ export const FEATURED_PROJECTS: ProjectInfo[] = [
     tags: ['Azure OpenAI', 'Python', 'React', '.NET 8', 'Terraform'],
     icon: 'scan',
     accent: 'text-cyan-400',
-    links: {},
+    links: { marketplace: PROFILE.links.xtract },
     badge: 'Live on Microsoft Marketplace',
   },
   {
@@ -186,13 +189,13 @@ export function profileBriefing() {
     ...EDUCATION_LIST.map(e => `- ${e.degree}, ${e.school} (${e.period}).`),
     '',
     'Certifications:',
-    ...CERTIFICATIONS.map(c => `- ${c.name} (${c.issuer}, ${c.date}).`),
+    ...CERTIFICATIONS.map(c => `- ${c.name} (${c.issuer}${c.code ? `, exam ${c.code}` : ''}, ${c.date}).`),
     '',
     'Skills:',
     ...SKILL_GROUPS.map(g => `- ${g.title}: ${g.skills.join(', ')}.`),
     '',
     'Projects:',
-    ...FEATURED_PROJECTS.map(p => `- ${p.title}: ${p.description}`),
+    ...FEATURED_PROJECTS.map(p => `- ${p.title}: ${p.description}${p.links.marketplace ? ` Microsoft Marketplace listing: ${p.links.marketplace}` : ''}`),
     `- ${RESEARCH.title}: ${RESEARCH.description}`,
     '',
     `This website: ${SITE_TECH}`,

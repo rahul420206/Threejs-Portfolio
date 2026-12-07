@@ -115,6 +115,43 @@ export const gsfx = {
     tone('sawtooth', 300, 900, 0.25, 0.05);
     tone('triangle', 600, 1800, 0.3, 0.05, 0.05);
   },
+  // Inside the hyperspace tunnel: a rushing roar that rises in pitch, over a deep drive rumble
+  hyperspace: (dur = 3) => {
+    const a = getAudio();
+    if (!a) return;
+    const t = a.ctx.currentTime;
+    const hold = (g: GainNode, peak: number) => {
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.25);
+      g.gain.setValueAtTime(peak, t + Math.max(0.3, dur - 0.45));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    };
+    const src = a.ctx.createBufferSource();
+    src.buffer = a.noise;
+    src.loop = true;
+    const f = a.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 0.6;
+    f.frequency.setValueAtTime(380, t);
+    f.frequency.exponentialRampToValueAtTime(1500, t + dur);
+    const g = a.ctx.createGain();
+    hold(g, 0.3);
+    src.connect(f); f.connect(g); g.connect(a.out);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.05);
+    const o = a.ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(40, t);
+    o.frequency.linearRampToValueAtTime(62, t + dur);
+    const lp = a.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 170;
+    const og = a.ctx.createGain();
+    hold(og, 0.24);
+    o.connect(lp); lp.connect(og); og.connect(a.out);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  },
   lancerCharge: () => tone('sine', 200, 1400, 0.9, 0.05),
   lancerFire: () => {
     bandNoise(0.35, 0.25, 6000, 800, 1);

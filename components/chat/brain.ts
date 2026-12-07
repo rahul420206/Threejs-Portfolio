@@ -5,14 +5,14 @@
 // When the optional LLM function is configured, that takes over and this is the fallback.
 import { PROFILE, JOBS, SKILL_GROUPS, CERTIFICATIONS, FEATURED_PROJECTS, EDUCATION_LIST, RESEARCH, SITE_TECH } from '../../profile';
 
-export type ActionId = 'go-home' | 'go-skills' | 'go-experience' | 'go-projects' | 'go-contact' | 'copy-email' | 'resume' | 'linkedin' | 'github' | 'play';
+export type ActionId = 'go-home' | 'go-skills' | 'go-experience' | 'go-projects' | 'go-contact' | 'copy-email' | 'resume' | 'linkedin' | 'github' | 'play' | 'xtract';
 export interface BotAction { id: ActionId; label: string }
 export interface BotReply { text: string; actions?: BotAction[]; auto?: ActionId; prefill?: string }
 export interface BrainState { topic?: string; depth: number; company?: string; project?: string; turns: number }
 
 export const ACTION_LABEL: Record<ActionId, string> = {
   'go-home': 'Go to the top', 'go-skills': 'See skills', 'go-experience': 'See experience', 'go-projects': 'See projects',
-  'go-contact': 'Open the contact form', 'copy-email': 'Copy email', resume: 'Open résumé', linkedin: 'LinkedIn', github: 'GitHub', play: 'Play the game',
+  'go-contact': 'Open the contact form', 'copy-email': 'Copy email', resume: 'Open résumé', linkedin: 'LinkedIn', github: 'GitHub', play: 'Play the game', xtract: 'Xtract on Marketplace',
 };
 const act = (...ids: ActionId[]): BotAction[] => ids.map(id => ({ id, label: ACTION_LABEL[id] }));
 
@@ -48,7 +48,7 @@ const now = JOBS[0];
 const bullets = (items: string[]) => items.map(i => `• ${i}`).join('\n');
 const list = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 const certIssuers = () => list([...new Set(CERTIFICATIONS.map(c => c.issuer))]);
-const certList = () => bullets(CERTIFICATIONS.map(c => `${c.name} (${c.issuer}, ${c.date})`));
+const certList = () => bullets(CERTIFICATIONS.map(c => `${c.name}${c.code ? ` (${c.code})` : ''}, ${c.issuer}, ${c.date}`));
 const allSkills = SKILL_GROUPS.flatMap(g => g.skills.map(s => ({ skill: s, group: g.title })));
 
 // Things people type -> how the profile names them
@@ -114,7 +114,7 @@ const TOPICS: Record<string, { reply: (s: BrainState) => BotReply; more?: (s: Br
     more: () => ({ text: `Highlights from the Xtract work:\n${bullets([now.description[1], now.description[2], now.description[3]])}`, actions: act('go-experience') }),
   },
   xtract: {
-    reply: () => ({ text: `Xtract is Synapx's AI document-extraction product: invoices, purchase orders and other documents go in, structured data comes out and lands in ERPs, SQL, SFTP or webhooks. It's an Outlook add-in plus a web app, and it's live on Microsoft Marketplace.\n\nRahul is its full-stack and DevOps engineer and release owner.`, actions: act('go-projects') }),
+    reply: () => ({ text: `Xtract is Synapx's AI document-extraction product: invoices, purchase orders and other documents go in, structured data comes out and lands in ERPs, SQL, SFTP or webhooks. It's an Outlook add-in plus a web app, and it's live on Microsoft Marketplace.\n\nRahul is its full-stack and DevOps engineer and release owner.`, actions: act('xtract', 'go-projects') }),
     more: () => ({ text: bullets([now.description[1], now.description[2]]), actions: act('go-experience') }),
   },
   ai: {

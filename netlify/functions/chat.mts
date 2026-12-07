@@ -8,7 +8,7 @@
 //   LLM_MODEL     optional, default openai/gpt-oss-20b (check your provider's current model list)
 import { profileBriefing } from '../../profile';
 
-const ACTIONS = ['go-home', 'go-skills', 'go-experience', 'go-projects', 'go-contact', 'copy-email', 'resume', 'linkedin', 'github', 'play'];
+const ACTIONS = ['go-home', 'go-skills', 'go-experience', 'go-projects', 'go-contact', 'copy-email', 'resume', 'linkedin', 'github', 'play', 'xtract'];
 
 const SYSTEM = `You are the chatbot on Rahul Matta's portfolio website, talking with visitors (often recruiters,
 hiring managers and engineers). Sound like a friendly, sharp human assistant: conversational, specific,

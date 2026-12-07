@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Assets, BossModel, buildBoss, buildCrystal, buildMine, buildMissile, createAssets, glowSprite } from './models';
 import { Environment } from './environment';
+import { HYPER_LAYER, Hyperspace } from './hyperspace';
 import { Bolts, Debris, Flashes, Particles, RGB, Ribbon, Shockwaves } from './fx';
 import { Props, loadProps } from './props';
 import { ChasePath, Frame, newFrame } from './chase';
@@ -107,7 +108,9 @@ const ACT5_TIME = 150;
 
 type Team = 'ally' | 'enemy';
 type AiKind = Exclude<ShipKind, 'player'>;
-interface Shot { dur: number; cam: (t: number, c: { pos: THREE.Vector3; look: THREE.Vector3; fov: number }) => void; line?: [Speaker, string]; start?: () => void }
+// rigid: the camera sits exactly on the shot's path every frame (no easing), for shots that ride
+// along with a fast ship, where easing toward a moving point makes the ship wobble on screen
+interface Shot { dur: number; cam: (t: number, c: { pos: THREE.Vector3; look: THREE.Vector3; fov: number }) => void; line?: [Speaker, string]; start?: () => void; rigid?: boolean }
 interface Hazard { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; r: number; hp: number; alive: boolean; spin: THREE.Vector3 }
 type AiState = 'chase' | 'scripted' | 'engage' | 'run' | 'breakOff' | 'evade' | 'flee' | 'bombRun' | 'escort' | 'vossRun' | 'vossDuel' | 'vossRetreat';
 
@@ -328,6 +331,9 @@ export class Game {
   private hazards: Hazard[] = [];
   private hazardT = 0;
   private jumpSpool = 0;
+  // The hyperspace tunnel between star systems
+  private hyperFx!: Hyperspace;
+  private hyper = { on: false, t: 0, dur: 3.4, level: 0, exit: 0, bg: null as THREE.Scene['background'] };
   private playerTemplate!: ShipTemplate;
   private shipId = 'striker';
   private attackers = 0;
@@ -542,6 +548,7 @@ export class Game {
     // ---- Effects ----
     this.particles = new Particles(low ? 3500 : 8000);
     this.scene.add(this.particles.points);
+    this.hyperFx = new Hyperspace(this.scene);
     const boltGeo = new THREE.CylinderGeometry(0.12, 0.12, 7, 6);
     boltGeo.rotateX(Math.PI / 2);
     this.playerBolts = new Bolts(260, boltGeo, hdr(5, 0.9, 0.5), true);
@@ -631,6 +638,7 @@ export class Game {
     postMats.forEach(m => post.add(new THREE.Mesh(quad, m)));
     screen.add(new THREE.Mesh(quad, this.finalPass.material));
     const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.camera.layers.enable(HYPER_LAYER); // the hyperspace tunnel's shaders too
     try {
       r.setRenderTarget(this.composer.readBuffer);
       await r.compileAsync(this.scene, this.camera);
@@ -641,6 +649,7 @@ export class Game {
       r.setRenderTarget(null);
       r.compile(this.scene, this.camera);
     }
+    this.camera.layers.set(0);
     hidden.forEach(o => { o.visible = false; });
     warm.forEach(o => this.scene.remove(o));
     bossWarm.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
@@ -670,6 +679,7 @@ export class Game {
     if (fromAct === 1) this.seen = {};
     this.cut = null;
     this.jumpSpool = 0;
+    this.exitHyper();
     this.score = 0; this.kills = 0; this.shots = 0; this.hits = 0; this.runTime = 0;
     this.skills = [];
     this.crystals.forEach(c => { c.alive = true; c.obj.visible = false; });
@@ -749,6 +759,7 @@ export class Game {
     if (this.wingman) this.removeShip(this.wingman);
     this.env?.dispose();
     this.particles.dispose();
+    this.hyperFx.dispose();
     this.playerBolts.dispose();
     this.enemyBolts.dispose();
     this.shockwaves.dispose();
@@ -956,6 +967,7 @@ export class Game {
 
     this.updateCamera(dt);
     this.updateDust();
+    this.updateHyper(dt);
     this.env.update(dt, this.time, 0, this.player.speed, this.camera, this.renderer.getPixelRatio(), 0);
     this.grade.lerp(this.gradeTarget, 1 - Math.exp(-dt * 1.5));
     this.updatePost(dt);
@@ -1009,7 +1021,7 @@ export class Game {
     if (this.route) this.trackRoute(dt, playing);
 
     // Engines
-    const power = (p.boosting ? 2.4 : 0.6 + p.throttle * 0.9) * (this.arrival > 0 ? 2 : 1);
+    const power = (p.boosting ? 2.4 : 0.6 + p.throttle * 0.9) * (this.arrival > 0 || this.hyper.on ? 2 : 1);
     this.playerInst.flameMat.uniforms.uTime.value = this.time;
     this.playerInst.flameMat.uniforms.uPower.value = power * (p.hull < 25 ? 0.6 + 0.4 * Math.random() : 1);
     this.playerInst.flames.forEach(fl => { fl.scale.z = 2 + power * 1.6; });
@@ -2577,33 +2589,102 @@ export class Game {
     if (c.t >= shot.dur) this.nextShot();
   }
 
-  // Jump between locations: spool up, punch it, streak through hyperspace, drop out somewhere new
+  // Jump between locations, in three beats: the drive spools up, you punch into a hyperspace tunnel
+  // and ride it for a few seconds (the world is swapped out of sight behind it), then you drop out
+  // at the destination. The camera rides rigidly with the ship throughout, so it never wobbles.
   private playJump(from: LocationId, to: LocationId, then: () => void, line?: [Speaker, string]) {
     const p = this.player;
+    const smooth = THREE.MathUtils.smoothstep;
     this.store.set({ route: { from: LOCATION_INFO[from].name, to: LOCATION_INFO[to].name } });
     this.playCutscene([
       {
-        dur: 2.2, line: line ?? ['JUNO', `Course plotted for the ${LOCATION_INFO[to].name}. Punch it!`],
+        // Spool up: three-quarter view of the ship, the drive building, the view starting to stretch
+        dur: 2.4, rigid: true,
+        line: line ?? ['JUNO', `Course plotted for the ${LOCATION_INFO[to].name}. Punch it!`],
         start: () => { this.jumpSpool = 1; gsfx.charge(); },
-        cam: (t, c) => { c.pos.set(10 - t * 4, 3.5, -15 + t * 3).applyQuaternion(p.quat).add(p.pos); c.look.set(0, 0, 140).applyQuaternion(p.quat).add(p.pos); c.fov = 60 + t * t * 24; this.trauma = Math.max(this.trauma, t * 0.5); },
+        cam: (t, c) => {
+          const e = smooth(t, 0, 1);
+          c.pos.set(11 - e * 9, 3.2 + e * 0.6, -13 - e * 4).applyQuaternion(p.quat).add(p.pos);
+          c.look.set(0, 0.5, 120).applyQuaternion(p.quat).add(p.pos);
+          c.fov = 58 + e * e * 16;
+          this.trauma = Math.max(this.trauma, smooth(t, 0.5, 1) * 0.42);
+        },
       },
       {
-        dur: 2.6,
+        // Hyperspace: in the tunnel, behind the ship, the walls streaming past
+        dur: this.hyper.dur, rigid: true,
+        start: () => this.enterHyper(),
+        cam: (t, c) => {
+          const sway = Math.sin(t * 7.1) * 0.5;
+          c.pos.set(sway, 3.4 + Math.sin(t * 5.3) * 0.25, -15.5 + Math.sin(t * 3.1) * 0.6).applyQuaternion(p.quat).add(p.pos);
+          c.look.set(sway * 0.4, 1.2, 160).applyQuaternion(p.quat).add(p.pos);
+          c.fov = 86 + Math.sin(t * Math.PI) * 4 + smooth(t, 0.8, 1) * 10;
+          this.trauma = Math.max(this.trauma, 0.3);
+        },
+      },
+      {
+        // Drop out at the destination: the streaks collapse, the ship brakes hard, the new place resolves
+        dur: 2.3, rigid: true,
         start: () => {
+          this.exitHyper();
           this.clearHostiles();
           this.setLocation(to);
-          const n = this.act + 1;
-          this.placeForAct(n);
+          this.placeForAct(this.act + 1);
           this.arrival = 1;
           this.dropped = false;
-          this.flashFx = 0.8;
+          this.flashFx = 0.9;
+          this.trauma = Math.min(1, this.trauma + 0.5);
           gsfx.explosion(2.5);
           gsfx.boost();
         },
-        cam: (t, c) => { c.pos.set(0, 3.5, -16).applyQuaternion(p.quat).add(p.pos); c.look.set(0, 0, 200).applyQuaternion(p.quat).add(p.pos); c.fov = 68 + (1 - t) * 34; },
+        cam: (t, c) => {
+          const e = smooth(t, 0, 1);
+          c.pos.set(0, 3.5 + e * 0.8, -16 - e * 3).applyQuaternion(p.quat).add(p.pos);
+          c.look.set(0, 0, 200).applyQuaternion(p.quat).add(p.pos);
+          c.fov = 66 + (1 - e) * 26;
+        },
       },
-    ], () => { this.jumpSpool = 0; this.store.set({ route: null }); then(); });
+    ], () => { this.jumpSpool = 0; this.exitHyper(); this.store.set({ route: null }); then(); });
     this.endRoute();
+  }
+
+  private enterHyper() {
+    if (this.hyper.on) return;
+    const h = this.hyper;
+    h.on = true;
+    h.t = 0;
+    h.exit = 0;
+    // Only the tunnel and your ship are drawn while you're inside (lights stay on so the ship is lit)
+    h.bg = this.scene.background;
+    this.scene.background = null;
+    this.camera.layers.set(HYPER_LAYER);
+    this.scene.traverse(o => { if ((o as THREE.Light).isLight) o.layers.enable(HYPER_LAYER); });
+    this.playerRoot.traverse(o => o.layers.enable(HYPER_LAYER));
+    this.flashFx = 0.85;
+    this.trauma = Math.min(1, this.trauma + 0.55);
+    gsfx.boost();
+    gsfx.hyperspace(h.dur + 0.4);
+  }
+
+  private exitHyper() {
+    const h = this.hyper;
+    if (!h.on) return;
+    h.on = false;
+    h.level = 0;
+    h.exit = 0;
+    this.camera.layers.set(0);
+    if (h.bg) this.scene.background = h.bg;
+    h.bg = null;
+    this.hyperFx.update(0, this.player.pos, this.player.quat, 0, 0);
+  }
+
+  private updateHyper(dt: number) {
+    const h = this.hyper;
+    if (!h.on) return;
+    h.t += dt;
+    h.level = Math.min(1, h.level + dt / 0.35);
+    h.exit = THREE.MathUtils.smoothstep(h.t, h.dur - 1.1, h.dur);
+    this.hyperFx.update(h.t, this.player.pos, this.player.quat, h.level, h.exit);
   }
 
   // ===========================================================================
@@ -2987,13 +3068,14 @@ export class Game {
       const shot = this.cut.shots[this.cut.i];
       if (shot) {
         shot.cam(clamp(this.cut.t / shot.dur, 0, 1), this.camShot);
-        const k = this.cut.snap ? 1 : 1 - Math.exp(-dt * 8);
+        const snap = this.cut.snap;
+        const k = snap || shot.rigid ? 1 : 1 - Math.exp(-dt * 8);
         this.cut.snap = false;
         this.camPos.lerp(this.camShot.pos, k);
         this.camLook.lerp(this.camShot.look, k);
         this.camUp.lerp(this.UP, 1 - Math.exp(-dt * 4));
         fov = this.camShot.fov;
-        if (k === 1) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+        if (snap) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
       }
     } else if (this.phase === 'title' || this.phase === 'victory' || this.phase === 'failed' || !p.alive) {
       // Cinematic orbit
@@ -3041,8 +3123,15 @@ export class Game {
       fov = 54 + (p.boosting ? 9 : 0) + Math.max(0, p.speed - HANDLING.cruise) * 0.02;
     }
     this.trauma = Math.max(0, this.trauma - dt * 1.4);
+    // Shake: smooth, layered sine noise. Random jumps every frame read as the game stuttering.
     const sh = this.trauma * this.trauma;
-    cam.position.copy(this.camPos).add(this.v3.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(sh * 1.4));
+    const st = this.time;
+    this.v3.set(
+      Math.sin(st * 31.7) * 0.6 + Math.sin(st * 17.3 + 1.7) * 0.4,
+      Math.sin(st * 27.1 + 0.6) * 0.6 + Math.sin(st * 13.9 + 2.9) * 0.4,
+      Math.sin(st * 23.3 + 4.1) * 0.6 + Math.sin(st * 11.1 + 0.3) * 0.4,
+    );
+    cam.position.copy(this.camPos).add(this.v3.multiplyScalar(sh * 1.4));
     cam.up.copy(this.camUp);
     cam.lookAt(this.camLook);
     if (Math.abs(cam.fov - fov) > 0.05) {
@@ -3077,12 +3166,13 @@ export class Game {
     this.fade = Math.min(1, this.fade + dt * 0.9);
     const boost = this.player.boosting ? 1 : 0;
     u.uTime.value = this.time;
-    u.uBlur.value = Math.max(boost * 0.8, Math.min(1.6, this.arrival * 2.2));
+    u.uBlur.value = Math.max(boost * 0.8, Math.min(1.6, this.arrival * 2.2), this.hyper.level * 0.55);
     u.uAberration.value = 0.0016 + boost * 0.003 + this.trauma * 0.006;
     u.uDamage.value = this.damageFx + (this.player.hull < 30 && this.player.alive && this.phase === 'playing' ? 0.14 + 0.1 * Math.sin(this.time * 6) : 0);
     u.uFlash.value = this.flashFx;
     u.uFade.value = this.fade * this.fade;
     this.env.sunOnScreen(this.camera, u.uSun.value);
+    if (this.hyper.on) u.uSun.value.z = 0;
   }
 
   // ===========================================================================

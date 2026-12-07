@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Copy, Check, Linkedin, Github, FileText, Send, Loader2, MapPin, AlertTriangle, ArrowUpRight, RotateCcw } from 'lucide-react';
 import { PROFILE } from '../profile';
 import { PERSONAL_INFO } from '../constants';
 import { useSound } from '../utils/sound';
+import LaunchFx from './LaunchFx';
 
 // Free, backend-free form delivery:
 //  - default: Netlify Forms (enable "form detection" once in the Netlify UI; the static copy of this
@@ -11,6 +12,8 @@ import { useSound } from '../utils/sound';
 //  - optional, any host: set VITE_WEB3FORMS_KEY to send through Web3Forms instead
 const WEB3FORMS_KEY = (import.meta as any).env?.VITE_WEB3FORMS_KEY as string | undefined;
 const REASONS = ['Job opportunity', 'Freelance project', 'Collaboration', 'Just saying hi'];
+// Points round the success card's little orbit (an ellipse), for the circling message
+const ORBIT = Array.from({ length: 25 }, (_, i) => { const a = (i / 24) * Math.PI * 2; return [Math.cos(a) * 80, Math.sin(a) * 22] as const; });
 
 type Status = 'idle' | 'sending' | 'sent' | 'error';
 type Fields = { name: string; email: string; reason: string; message: string };
@@ -37,8 +40,12 @@ async function deliver(f: Fields, honeypot: string) {
     if (!res.ok || data.success === false) throw new Error('send failed');
     return;
   }
-  // The local dev server can't deliver mail (and would happily answer 200), so say so honestly
-  if ((import.meta as any).env?.DEV) throw new Error('dev');
+  // The local dev server can't deliver mail (and would happily answer 200), so say so honestly.
+  // (?fakesend pretends it worked, to preview the success animation locally.)
+  if ((import.meta as any).env?.DEV) {
+    if (new URLSearchParams(window.location.search).has('fakesend')) return;
+    throw new Error('dev');
+  }
   const res = await fetch('/__forms.html', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -59,6 +66,10 @@ const Contact = () => {
   const [copied, setCopied] = useState(false);
   const honeypot = useRef<HTMLInputElement>(null);
   const messageRef = useRef<HTMLTextAreaElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
+  // The easter egg: a rocket launches from the Send button when a message goes out
+  const [launch, setLaunch] = useState<DOMRect | null>(null);
+  const endLaunch = useCallback(() => setLaunch(null), []);
 
   useEffect(() => {
     const onPrefill = (e: Event) => {
@@ -93,6 +104,9 @@ const Contact = () => {
     setStatus('sending');
     try {
       await deliver(fields, honeypot.current?.value ?? '');
+      const from = sendRef.current?.getBoundingClientRect();
+      const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (from && !calm) setLaunch(from);
       setStatus('sent');
       playClick();
     } catch {
@@ -109,6 +123,7 @@ const Contact = () => {
 
   return (
     <section id="contact" className="py-32 px-6 relative overflow-hidden">
+      {launch && <LaunchFx from={launch} onDone={endLaunch} />}
       <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[500px] h-[500px] bg-primary/10 blur-[100px] rounded-full pointer-events-none" />
 
       <div className="max-w-6xl mx-auto relative z-10">
@@ -173,11 +188,23 @@ const Contact = () => {
             <AnimatePresence mode="wait">
               {status === 'sent' ? (
                 <motion.div key="sent" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="h-full min-h-[380px] flex flex-col items-center justify-center text-center">
-                  <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', damping: 12, stiffness: 200, delay: 0.1 }} className="w-16 h-16 rounded-full bg-green-500/15 border border-green-400/40 flex items-center justify-center">
-                    <Check size={30} className="text-green-400" />
+                  {/* Your message, in orbit round a little planet */}
+                  <motion.div initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', damping: 13, stiffness: 160, delay: launch ? 1.7 : 0.1 }} className="relative h-32 w-40">
+                    <div className="absolute left-1/2 top-1/2 h-11 w-40 -translate-x-1/2 -translate-y-1/2 rounded-[50%] border border-cyan-300/25" />
+                    <div className="absolute left-1/2 top-1/2 h-14 w-14 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle_at_32%_30%,#ddd6fe,#8b5cf6_42%,#2e1065_100%)] shadow-[0_0_40px_rgba(139,92,246,0.55)] flex items-center justify-center">
+                      <Check size={24} className="text-white drop-shadow" />
+                    </div>
+                    <motion.div
+                      className="absolute left-1/2 top-1/2 -ml-3 -mt-3 flex h-6 w-6 items-center justify-center rounded-full bg-cyan-300/20 border border-cyan-200/60 shadow-[0_0_16px_rgba(103,232,249,0.8)]"
+                      animate={{ x: ORBIT.map(([x]) => x), y: ORBIT.map(([, y]) => y), scale: ORBIT.map(([, y]) => (y < 0 ? 0.75 : 1.05)), zIndex: ORBIT.map(([, y]) => (y < 0 ? 0 : 2)) }}
+                      transition={{ duration: 3.6, ease: 'linear', repeat: Infinity }}
+                    >
+                      <Mail size={12} className="text-cyan-100" />
+                    </motion.div>
                   </motion.div>
-                  <h3 className="mt-6 text-2xl font-bold text-white">Message sent</h3>
-                  <p className="mt-2 text-gray-400 max-w-sm">Thanks, {fields.name.split(' ')[0]}. I'll reply to <span className="text-gray-200">{fields.email}</span>.</p>
+                  <p className="mt-4 font-mono text-[11px] tracking-[0.35em] text-cyan-300/80">TRANSMISSION CONFIRMED</p>
+                  <h3 className="mt-2 text-2xl font-bold text-white">Message sent</h3>
+                  <p className="mt-2 text-gray-400 max-w-sm">Thanks, {fields.name.split(' ')[0]}. Your message just reached orbit and is on its way to my inbox. I'll reply to <span className="text-gray-200">{fields.email}</span>.</p>
                   <button onClick={() => { setStatus('idle'); setFields(f => ({ ...f, message: '' })); setTouched(false); }} className="mt-8 flex items-center gap-2 text-sm text-gray-400 hover:text-white transition-colors">
                     <RotateCcw size={14} /> Send another
                   </button>
@@ -241,6 +268,7 @@ const Contact = () => {
                   <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-4 pt-1">
                     <p className="text-xs text-gray-500">No spam, no mailing list. Your details are only used to reply.</p>
                     <button
+                      ref={sendRef}
                       type="submit"
                       disabled={status === 'sending'}
                       onMouseEnter={playHover}
