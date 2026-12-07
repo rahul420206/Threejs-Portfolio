@@ -414,7 +414,7 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
   const limit = useRef(40);
   const gone = useRef(false);
   // The intro rock comes at you out of deep space with a deep, grinding rumble that builds as it
-  // closes in and swells as it tumbles, then a heavy whoomph as it goes past (see flyby in utils/sound).
+  // closes in, a soft rushing whoosh, then a heavy whoomph as it goes past (see flyby in utils/sound).
   // (Browsers keep sound off until the first click or key press; from then on it's heard.)
   const whoosh = useRef<ReturnType<typeof flyby>>(null);
   useEffect(() => () => { whoosh.current?.pass(0.3); }, []);
@@ -463,7 +463,7 @@ const Rock = ({ intro, onDone, onShatter }: { intro?: boolean; onDone: () => voi
       whoosh.current ??= flyby();
       const to = m.position.distanceTo(camera.position);
       const closing = vel.current.z + warpDrive.level * VMAX;
-      whoosh.current?.update(to, closing, THREE.MathUtils.clamp(m.position.x / 1.2, -1, 1), m.rotation.x + m.rotation.y);
+      whoosh.current?.update(to, closing, THREE.MathUtils.clamp(m.position.x / 1.2, -1, 1));
       if (m.position.z > camera.position.z - 0.2) whoosh.current?.pass(1.1); // it's gone past: the pitch drops away
     }
     if (Math.abs(m.position.x) > limit.current || Math.abs(m.position.y) > limit.current || m.position.z > 4) {

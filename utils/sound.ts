@@ -103,13 +103,12 @@ export const sweep = (duration: number, volume: number, from: number, to: number
   src.stop(t + duration + 0.05);
 };
 
-// The opening asteroid: a huge boulder tumbling out of deep space, straight at you. Built to match
-// what you see rather than a generic whoosh (there's no air in space, so no wind):
+// The opening asteroid: a huge boulder tumbling out of deep space, straight at you.
 //  - mass: a deep, slightly beating bass drone that is there from the start and grows with the rock's
 //    size on screen, its pitch creeping up as it closes in
-//  - grinding: a crackle of crumbling stone that swells and fades as the rock tumbles end over end
-//  - weight: a low roar in the last few metres
+//  - the whoosh: a soft, low rush of noise that swells in the last few metres
 //  - the pass: a heavy "whoomph" with the pitch dropping away behind you, the way films do it
+// (No crackly "grinding" layer: its tiny filtered clicks came out sounding like chirping.)
 // All of it is panned with the rock and sent to the site's reverb for scale.
 let brownBuf: AudioBuffer | null = null;
 const getBrown = (ac: AudioContext) => {
@@ -120,23 +119,6 @@ const getBrown = (ac: AudioContext) => {
   for (let i = 0; i < d.length; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
   return brownBuf;
 };
-let crackleBuf: AudioBuffer | null = null;
-const getCrackle = (ac: AudioContext) => {
-  if (crackleBuf) return crackleBuf;
-  // Sparse little grains of noise, each a few milliseconds long: stone grinding and crumbling
-  const sr = ac.sampleRate;
-  crackleBuf = ac.createBuffer(1, sr * 3, sr);
-  const d = crackleBuf.getChannelData(0);
-  const grains = 3 * 260;
-  for (let g = 0; g < grains; g++) {
-    const at = Math.floor(Math.random() * (d.length - sr * 0.01));
-    const len = Math.floor(sr * (0.002 + Math.random() * 0.006));
-    const amp = Math.pow(Math.random(), 2.2);
-    for (let i = 0; i < len; i++) d[at + i] += (Math.random() * 2 - 1) * amp * Math.exp(-i / (len * 0.3));
-  }
-  return crackleBuf;
-};
-
 export const flyby = () => {
   const ac = getCtx();
   if (!ac || !master) return null;
@@ -167,19 +149,6 @@ export const flyby = () => {
     return { o, mul: mul as number };
   });
 
-  // Grinding: the crackle, band-passed, swelling with the tumble
-  const grit = ac.createBufferSource();
-  grit.buffer = getCrackle(ac);
-  grit.loop = true;
-  const gritBp = ac.createBiquadFilter();
-  gritBp.type = 'bandpass';
-  gritBp.Q.value = 0.8;
-  gritBp.frequency.value = 320;
-  const gritG = ac.createGain();
-  gritG.gain.value = 0;
-  grit.connect(gritBp).connect(gritG).connect(out);
-  grit.start(t0, Math.random() * 2);
-
   // Weight: deep brown-noise roar
   const roar = ac.createBufferSource();
   roar.buffer = getBrown(ac);
@@ -192,23 +161,19 @@ export const flyby = () => {
   roar.connect(roarLp).connect(roarG).connect(out);
   roar.start(t0, Math.random() * 2);
 
-  const sources: AudioScheduledSourceNode[] = [...oscs.map(x => x.o), grit, roar];
+  const sources: AudioScheduledSourceNode[] = [...oscs.map(x => x.o), roar];
   let done = false;
   return {
-    /** dist: how far away it is; closing: speed towards the camera; x: -1 (left) .. 1 (right);
-     *  tumble: the rock's rotation (radians), so the grinding swells as it turns over */
-    update(dist: number, closing: number, x: number, tumble = 0) {
+    /** dist: how far away it is; closing: speed towards the camera; x: -1 (left) .. 1 (right) */
+    update(dist: number, closing: number, x: number) {
       if (done) return;
       const t = ac.currentTime;
       const size = Math.min(1, 4 / Math.max(0.5, dist)); // how big it looks
       const near = 1 / (1 + (dist / 3.5) ** 2); // the last few metres
       const rush = Math.min(1, Math.max(0, closing) / 12);
-      const roll = 0.55 + 0.45 * Math.abs(Math.sin(tumble));
       mass.gain.setTargetAtTime(0.05 + 0.3 * Math.pow(size, 0.8), t, 0.12);
       massLp.frequency.setTargetAtTime(90 + 330 * size + 200 * near, t, 0.12);
       for (const { o, mul } of oscs) o.frequency.setTargetAtTime((34 + 12 * size + 6 * near * rush) * mul, t, 0.2);
-      gritG.gain.setTargetAtTime((0.015 + 0.3 * Math.pow(size, 1.3)) * roll, t, 0.08);
-      gritBp.frequency.setTargetAtTime(300 + 700 * size, t, 0.1);
       roarG.gain.setTargetAtTime(0.5 * near * (0.6 + 0.4 * rush), t, 0.08);
       roarLp.frequency.setTargetAtTime(160 + 500 * near, t, 0.08);
       pan?.pan.setTargetAtTime(Math.max(-1, Math.min(1, x)), t, 0.05);
