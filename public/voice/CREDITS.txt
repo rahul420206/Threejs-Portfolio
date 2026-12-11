@@ -5,4 +5,6 @@ kokoro-onnx (https://github.com/thewh1teagle/kokoro-onnx, MIT): Cmdr. Hale = bm_
 Dax Corren = am_michael, Kael Voss = am_fenrir.
 Chatterbox marks its output with Resemble's inaudible Perth watermark.
 Every line was checked by transcribing it back (faster-whisper) and comparing it with the script.
+The lines added later for the lieutenant fights, the wormholes, the race to the gate (Act IV), the lieutenant
+tailing calls and the radio chatter pools were recorded with the same pipeline, voices and checks.
 Script: components/game/engine/story.ts. File names are <line key>_<index>.m4a.
