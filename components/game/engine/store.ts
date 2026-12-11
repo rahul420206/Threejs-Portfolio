@@ -66,7 +66,7 @@ export interface Snapshot {
   // Training at the start of Act I: which control to try now (the game slows down until you do)
   tutorial: { step: number; total: number; title: string; keys: string[]; hint: string } | null;
   // Act IV's race: your place, rings, distance to the gate, and the start countdown
-  race: { place: 1 | 2; ring: number; rings: number; toGate: number; gap: number; countdown: number | null; burst: boolean } | null;
+  race: { place: 1 | 2; gate: number; toGate: number; gap: number; countdown: number | null; burst: boolean } | null;
   dying: boolean;
   lockWarn: boolean; // an enemy is locking a missile on you
   lockHold: boolean; // you're holding the missile lock

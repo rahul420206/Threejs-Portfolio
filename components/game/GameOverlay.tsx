@@ -360,7 +360,7 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
             <div className="flex items-start gap-3 rounded-xl border bg-black/60 px-3.5 py-2.5 backdrop-blur-md" style={{ borderColor: `${sp.color}55`, boxShadow: `0 0 24px ${sp.color}22` }}>
               <Portrait speaker={s.comms.speaker} color={sp.color} size={s.touch ? 34 : 48} />
               <div className="min-w-0">
-                <div className="text-[10px] tracking-[0.2em]" style={{ color: sp.color }}>{sp.name.toUpperCase()} <span className="text-white/40">· {sp.role}</span></div>
+                <div className="text-[10px] tracking-[0.2em]" style={{ color: sp.color }}>{sp.name.toUpperCase()} <span className="text-white/40">· {sp.role}</span>{s.comms.speaker === 'JUNO' && <span className="ml-2 rounded border border-emerald-300/40 px-1.5 py-px text-[9px] text-emerald-200/90">▼ BEHIND YOU</span>}</div>
                 <div className="mt-0.5 text-[12.5px] md:text-sm leading-snug text-gray-100 font-sans">{s.comms.text}</div>
               </div>
             </div>
@@ -395,12 +395,11 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
           <div className="flex items-end justify-center gap-4">
             <div className={`text-4xl md:text-5xl font-black italic ${s.race.place === 1 ? 'text-emerald-300' : 'text-rose-300'} drop-shadow-[0_0_18px_rgba(0,0,0,0.8)]`}>{s.race.place === 1 ? '1ST' : '2ND'}</div>
             <div className="pb-1 text-left text-[10px] tracking-[0.25em] text-white/70">
-              <div>RING <span className="text-white text-sm font-bold">{Math.min(s.race.ring + 1, s.race.rings)}</span>/{s.race.rings}</div>
+              <div className="flex items-center gap-1.5">GATE CORE <span className="inline-block h-1.5 w-16 rounded bg-white/15 overflow-hidden align-middle"><span className="block h-full bg-orange-400" style={{ width: `${Math.round(s.race.gate * 100)}%` }} /></span></div>
               <div>GATE <span className="text-white">{s.race.toGate.toLocaleString()} m</span></div>
               <div>{s.race.place === 1 ? 'LEAD' : 'BEHIND'} <span className="text-white">{s.race.gap} m</span></div>
             </div>
           </div>
-          {s.race.burst && <div className="mt-1 text-xs font-bold tracking-[0.4em] text-cyan-200 animate-pulse">RING BOOST</div>}
         </div>
       )}
       <AnimatePresence>

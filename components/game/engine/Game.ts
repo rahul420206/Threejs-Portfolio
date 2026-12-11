@@ -73,12 +73,11 @@ const CHASE: ChaseAct[] = [
   { start: LOC_CENTER.cinder.clone().add(new THREE.Vector3(0, 60, -4000)), yaw: 0.3, seed: 23, calm: [[5600, 9800]], walls: 'field', rocks: 46, haze: [0.03, 0.012, 0.008], gap: [290, 420], pace: 186, lost: 'The gunship got the key to Voss.' },
   { start: RAIL_ORIGIN.clone(), yaw: 0, seed: 37, walls: 'canyon', rocks: 95, haze: [0.006, 0.008, 0.02], gap: [190, 290], pace: 190, lost: 'Voss escaped down the trench with the key.' },
   // Act IV: the race down the trench to the jump gate
-  { start: RAIL_ORIGIN.clone().add(new THREE.Vector3(2600, 0, 1800)), yaw: -0.4, seed: 53, walls: 'canyon', rocks: 85, haze: [0.006, 0.01, 0.024], gap: [420, 620], pace: 0, lost: 'Voss reached the gate first. The key is his.' },
+  { start: RAIL_ORIGIN.clone().add(new THREE.Vector3(2600, 0, 1800)), yaw: -0.4, seed: 53, walls: 'canyon', rocks: 140, haze: [0.006, 0.01, 0.024], gap: [150, 250], pace: 0, lost: 'Voss reached the gate first. The key is his.' },
 ];
 // Act IV's race: rings to fly through (each gives a burst of speed), and the finish line at the gate
 const RACE_LEN = 11500;
-const RACE_RINGS = 15;
-const RING_R = 34;
+const GATE_HP = 28; // about two or three seconds of steady fire once you're in range (a locked missile does 20)
 // Mouse aim: radians of turn per pixel of mouse movement at sensitivity 5 (of 10), and the fastest
 // the mouse can turn the ship (rad/s)
 const MOUSE_RAD_PER_PX = 0.0009;
@@ -99,7 +98,7 @@ const sfx = (name: string, ...args: unknown[]): boolean => {
   (f as (...a: unknown[]) => unknown)(...args);
   return true;
 };
-const CLOSEST = 170; // you can close to about this far behind him; any closer and he guns it (you never end up on top of him)
+const CLOSEST = 130; // you can close to about this far behind him; any closer and he guns it (you never end up on top of him)
 const ESCAPE_DIST = 1500; // the target is lost if you stay this far back...
 const ESCAPE_TIME = 7; // ...for this long
 
@@ -130,7 +129,7 @@ type AiKind = Exclude<ShipKind, 'player'>;
 // rigid: the camera sits exactly on the shot's path every frame (no easing), for shots that ride
 // along with a fast ship, where easing toward a moving point makes the ship wobble on screen
 interface Shot { dur: number; cam: (t: number, c: { pos: THREE.Vector3; look: THREE.Vector3; fov: number }) => void; line?: [Speaker, string]; start?: () => void; rigid?: boolean }
-interface Hazard { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; r: number; hp: number; alive: boolean; spin: THREE.Vector3 }
+interface Hazard { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; r: number; hp: number; alive: boolean; spin: THREE.Vector3; s?: number }
 type AiState = 'chase' | 'scripted' | 'engage' | 'run' | 'breakOff' | 'evade' | 'flee' | 'bombRun' | 'escort' | 'vossRun' | 'vossDuel' | 'vossRetreat';
 
 interface AiSpec { cruise: number; max: number; turn: number; hp: number; fireGap: number; burst: number; spread: number; dmg: number; range: number; evasive: number; missiles: boolean; score: number; name: string }
@@ -194,6 +193,7 @@ interface Ship {
   lt?: { name: string; mode: 'ahead' | 'dropBack' | 'behind' | 'overshoot'; t: number; side: number; burst: number; burstT: number; off: number; x: number; y: number; exposed: number };
   tag?: string;
   dodge?: THREE.Vector3; // how far it's swerved off its line round the rocks
+  dodgeV?: THREE.Vector3;
 }
 
 interface Part { kind: 'core' | 'turret'; pos: THREE.Vector3; local: THREE.Vector3; hp: number; maxHp: number; alive: boolean; obj: THREE.Object3D; radius: number; fireCd: number; name: string; role?: 'generator' | 'reactor' }
@@ -892,7 +892,9 @@ export class Game {
     this.lockChangedAt = performance.now();
     this.aim.locked = locked;
     this.mouseAim.yaw = this.mouseAim.pitch = 0;
-    if (!locked && this.phase === 'playing' && this.player.alive) this.togglePause(); // (not while you're being shot down)
+    // Lost the mouse: pause (not while you're being shot down, and not when it was the Esc that skipped
+    // a cutscene: then you're straight back in, and the mouse is captured again on your next key or click)
+    if (!locked && this.phase === 'playing' && this.player.alive && performance.now() - this.cutEndedAt > 800) this.togglePause();
     this.store.set({ mouseAim: locked });
   };
 
@@ -937,7 +939,7 @@ export class Game {
         if (k === '-' || k === '=' || k === '+') this.setMouseSens(this.mouseSens + (k === '-' ? -1 : 1));
         if (k === 'shift') this.input.boost = true;
       }
-      if ((k === ' ' || k === 'enter' || k === 'escape') && this.phase === 'cutscene') { e.preventDefault(); this.skipCutscene(); }
+      if ((k === ' ' || k === 'enter' || k === 'escape') && this.phase === 'cutscene') { e.preventDefault(); e.stopImmediatePropagation(); this.skipCutscene(); return; } // (and the same Esc mustn't then pause the game)
       if (k === 'tab' && this.tutorial) this.skipTutorial();
       else if (k === 'm' || k === 'tab') this.toggleMap();
       if (k === 'p') this.togglePause();
@@ -1350,6 +1352,7 @@ export class Game {
    *  dreadnought)? Asteroids must never be drawn through them. */
   private insideStructure(p: THREE.Vector3, r: number) {
     if (p.distanceTo(STATION_POS) < (this.station?.radius ?? 700) + r + 60) return true;
+    if (this.race && p.distanceTo(this.race.gate.position) < 200 + r) return true;
     const vg = this.props?.voyager;
     if (vg && vg.parent && p.distanceTo(vg.position) < 70 + r) return true;
     const D = this.dread;
@@ -1361,46 +1364,56 @@ export class Game {
     return false;
   }
 
-  /** Keep a ship flying the route clear of the rocks: it eases round anything ahead (smoothly, like a
-   *  pilot jinking), and if it would still touch one it's pushed out to the surface. pos is where it's
-   *  going this frame and is changed in place. */
-  private steerClear(s: Ship, pos: THREE.Vector3, dt: number) {
+  /** A pilot's line round the rocks: looking well ahead (about 1.6 s), it works out how far off its
+   *  planned line (x, y across the route at `along`) it has to be to clear every rock coming up, and
+   *  eases over to that smoothly (a spring, so it banks round them like a pro instead of being shoved
+   *  about). The result goes in offX / offY. The clearance is measured from the planned line, not from
+   *  where it's swerved to, so it never flip-flops. */
+  private offX = 0; private offY = 0;
+  private hzFrame = newFrame();
+  private clearLine(s: Ship, along: number, x: number, y: number, dt: number) {
     const R = this.route;
+    this.offX = x; this.offY = y;
     if (!R) return;
-    const rad = this.lib[s.kind].length * 0.5 + 4;
-    const dodge = (s.dodge ??= new THREE.Vector3());
-    const want = this.cb.set(0, 0, 0);
-    const ahead = this.cc.copy(s.vel).multiplyScalar(0.9).add(pos); // where it'll be in ~1 s
-    const check = (x: number, y: number, z: number, r: number) => {
-      const dx = x - pos.x, dy = y - pos.y, dz = z - pos.z;
-      const lim = r + rad + 260;
-      if (dx * dx + dy * dy + dz * dz > lim * lim) return;
-      // closest point on the segment pos -> ahead
-      const sx = ahead.x - pos.x, sy = ahead.y - pos.y, sz = ahead.z - pos.z;
-      const l2 = sx * sx + sy * sy + sz * sz || 1;
-      const t = clamp((dx * sx + dy * sy + dz * sz) / l2, 0, 1);
-      let ex = pos.x + sx * t - x, ey = pos.y + sy * t - y, ez = pos.z + sz * t - z;
-      let d = Math.sqrt(ex * ex + ey * ey + ez * ez);
-      const need = r + rad + 14;
+    const rad = this.lib[s.kind].length * 0.5 + 8;
+    const look = Math.max(180, s.speed * 1.6);
+    let tx = 0, ty = 0;
+    const consider = (os: number, ox: number, oy: number, or: number) => {
+      const ds = os - along, span = or + rad;
+      if (ds < -span - 80 || ds > look) return;
+      const need = or + rad + 14;
+      let dx = x - ox, dy = y - oy;
+      let d = Math.hypot(dx, dy);
       if (d >= need) return;
-      if (d < 1e-3) { ex = 0; ey = 1; ez = 0; d = 1; }
-      const k = (need - d) / d;
-      want.x += ex * k; want.y += ey * k; want.z += ez * k;
+      if (d < 1) { dx = -ox || 1; dy = -oy; d = Math.hypot(dx, dy) || 1; } // dead centre: go round the side nearer the middle of the lane
+      // eased in as it comes up (fully clear well before it's alongside) and eased out once it's past
+      const ramp = (a: number) => a * a * (3 - 2 * a);
+      const w = ds > look * 0.45 ? ramp(clamp((look - ds) / (look * 0.55), 0, 1)) : ds < -span ? ramp(clamp(1 + (ds + span) / 80, 0, 1)) : 1;
+      tx += dx / d * (need - d) * w; ty += dy / d * (need - d) * w;
     };
-    for (const col of R.rockCol) for (let k = 0; k < col.length; k += 4) if (col[k + 3] > 0) check(col[k], col[k + 1], col[k + 2], col[k + 3]);
-    for (const h of this.hazards) if (h.alive) check(h.pos.x, h.pos.y, h.pos.z, h.r);
-    dodge.lerp(want, 1 - Math.exp(-dt * 5));
-    pos.add(dodge);
-    // and never inside one, whatever happens
-    const push = (x: number, y: number, z: number, r: number) => {
-      const dx = pos.x - x, dy = pos.y - y, dz = pos.z - z, need = r + rad;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 >= need * need) return;
-      const d = Math.sqrt(d2) || 1;
-      pos.set(x + dx / d * need, y + (d2 ? dy / d : 1) * need, z + dz / d * need);
-    };
-    for (const col of R.rockCol) for (let k = 0; k < col.length; k += 4) if (col[k + 3] > 0) push(col[k], col[k + 1], col[k + 2], col[k + 3]);
-    for (const h of this.hazards) if (h.alive) push(h.pos.x, h.pos.y, h.pos.z, h.r);
+    for (let m = 0; m < R.wallData.length; m++) {
+      const d = R.wallData[m], col = R.rockCol[m];
+      for (let k = 0; k < d.length; k += 4) {
+        if (col[k + 3] <= 0) continue;
+        const r = d[k + 2];
+        if (r > 400) continue; // out in the belt, nowhere near anyone's line
+        consider(d[k], Math.cos(d[k + 1]) * r, Math.sin(d[k + 1]) * r * 0.62, col[k + 3]);
+      }
+    }
+    for (const h of this.hazards) {
+      if (!h.alive || h.s === undefined || h.s < along - 60 || h.s > along + look) continue;
+      const f = R.path.frame(h.s, this.hzFrame);
+      const rel = this.ca.copy(h.pos).sub(f.pos);
+      consider(h.s, rel.dot(f.right), rel.dot(f.up), h.r);
+    }
+    const len = Math.hypot(tx, ty);
+    if (len > 170) { tx *= 170 / len; ty *= 170 / len; }
+    // a critically damped spring (smooth in position and velocity: it banks into the swerve and out)
+    const dodge = (s.dodge ??= new THREE.Vector3()), dv = (s.dodgeV ??= new THREE.Vector3());
+    const om = 3.2, h = Math.min(dt, 0.05);
+    dv.x += (om * om * (tx - dodge.x) - 2 * om * dv.x) * h; dv.y += (om * om * (ty - dodge.y) - 2 * om * dv.y) * h;
+    dodge.x += dv.x * h; dodge.y += dv.y * h;
+    this.offX = x + dodge.x; this.offY = y + dodge.y;
   }
 
   // Rocks behind you are recycled to the far end of the field
@@ -1453,7 +1466,7 @@ export class Game {
         if (this.insideStructure(mesh.position, r)) continue; // (never inside the station or a ship)
         mesh.rotation.set(rnd(0, 6), rnd(0, 6), 0);
         this.scene.add(mesh);
-        this.hazards.push({ mesh, pos: mesh.position, vel: new THREE.Vector3(rnd(-6, 6), rnd(-4, 4), rnd(-6, 6)), r, hp: 3, alive: true, spin: new THREE.Vector3(rnd(-0.5, 0.5), rnd(-0.5, 0.5), 0) });
+        this.hazards.push({ mesh, pos: mesh.position, vel: new THREE.Vector3(rnd(-6, 6), rnd(-4, 4), rnd(-6, 6)), r, hp: 3, alive: true, spin: new THREE.Vector3(rnd(-0.5, 0.5), rnd(-0.5, 0.5), 0), s: R.nextObs + i * 30 });
       }
       R.nextObs += rnd(R.cfg.gap[0], R.cfg.gap[1]);
     }
@@ -1536,7 +1549,6 @@ export class Game {
   // range when it's ahead), with a little aim assist onto the lead pip.
   private firePlayerLaser() {
     const p = this.player;
-    if (this.race) { p.fireCd = 0.6; this.hudFlash('guns'); return; }
     p.fireCd = 0.085 / this.ship.fireRate;
     const t = this.playerTemplate;
     const m = t.muzzles[p.muzzle++ % 2];
@@ -1561,7 +1573,6 @@ export class Game {
   private launchPlayerMissile() {
     const p = this.player;
     if (this.phase !== 'playing' || !p.alive || p.missileCd > 0) return;
-    if (this.race) { p.missileCd = 0.6; this.hudFlash('missiles'); return; }
     if (p.missiles <= 0) { gsfx.ui(); this.hudFlash('missiles'); return; }
     p.missiles--;
     p.missileCd = 0.45;
@@ -1630,6 +1641,7 @@ export class Game {
     const out: Target[] = [];
     for (const s of this.ships) if (s.alive && s.team === 'enemy' && s.dying < 0 && !(s.state === 'vossRetreat') && s.obj.visible) out.push(s);
     for (const t of this.torpedoes) if (t.alive) out.push(t);
+    if (this.raceCore?.alive && this.race?.started && !this.race.done && this.raceCore.pos.distanceTo(this.player.pos) < 2600) out.push(this.raceCore);
     if (this.dread && this.dread.alive && this.dread.arriving <= 0) for (const part of this.dread.parts) if (part.alive && this.partTargetable(part)) out.push(part);
     return out;
   }
@@ -1854,7 +1866,8 @@ export class Game {
 
   private spawnWingman() {
     if (this.wingman && this.wingman.alive) return;
-    this.wingman = this.spawnShip('wingman', 'ally', this.v1.copy(this.player.pos).add(this.v2.set(40, 8, -30)), this.v3.set(0, 0, 1).applyQuaternion(this.player.quat), 'escort');
+    this.wingQ.copy(this.player.quat);
+    this.wingman = this.spawnShip('wingman', 'ally', this.v1.copy(this.player.pos).add(this.v2.set(-16, 9, -80).applyQuaternion(this.player.quat)), this.v3.set(0, 0, 1).applyQuaternion(this.player.quat), 'escort');
   }
 
   private shipEngines(s: Ship, dt: number, throttle: number, boost: number) {
@@ -1897,6 +1910,8 @@ export class Game {
     // Pursuit: the target and his escorts fly the route ahead of you
     if (s.lt) { this.updateLieutenant(s, dt); return; }
     if (this.route && s.state === 'chase') { this.updateChaseShip(s, dt); return; }
+
+    if (s === this.wingman && s.state === 'escort') { this.updateWingman(s, dt); return; }
 
     // ---- Decide ----
     const p = this.player;
@@ -2075,6 +2090,27 @@ export class Game {
 
   private setState(s: Ship, st: AiState) { s.state = st; s.stateT = 0; }
 
+  /** Juno flies behind you, a little up and to the left, on a smoothed copy of your heading: she
+   *  follows your line straight and steady, never cuts across you, never circles. */
+  private wingQ = new THREE.Quaternion();
+  private updateWingman(s: Ship, dt: number) {
+    const p = this.player;
+    this.wingQ.slerp(p.quat, 1 - Math.exp(-dt * 1.8)); // her idea of where you're heading lags a little, so she doesn't swing about
+    const slot = this.v3.set(-16, 9, -70 - Math.min(40, p.speed * 0.12)).applyQuaternion(this.wingQ).add(p.pos);
+    // she can never be level with you or ahead of you
+    const fwd = this.v4.set(0, 0, 1).applyQuaternion(p.quat);
+    const prev = this.v1.copy(s.pos);
+    s.pos.addScaledVector(p.vel, dt).lerp(slot, 1 - Math.exp(-dt * 2.5));
+    const ahead = this.v2.copy(s.pos).sub(p.pos).dot(fwd);
+    if (ahead > -45) s.pos.addScaledVector(fwd, -45 - ahead);
+    if (s.pos.distanceTo(p.pos) > 1200 || !Number.isFinite(s.pos.x)) s.pos.copy(slot); // left behind (a portal, a cutscene): back in her slot
+    s.vel.copy(s.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
+    s.speed = s.vel.length();
+    s.quat.slerp(this.wingQ, 1 - Math.exp(-dt * 4));
+    this.shipEngines(s, dt, clamp(s.speed / 200, 0.3, 1), p.boosting ? 0.6 : 0);
+    for (const r of s.ribbons) r.trail.update(this.v4.copy(r.local).applyQuaternion(s.quat).add(s.pos), this.camera.position, 0.3 + clamp(s.speed / 250, 0, 0.5));
+  }
+
   private updateChaseShip(s: Ship, dt: number) {
     const R = this.route!;
     const p = this.player;
@@ -2088,8 +2124,8 @@ export class Game {
     // Weave about the route: never straight, never sharp
     const x = c.ox * spread + (isTarget ? 70 : 40) * Math.sin(t * 0.5) + 18 * Math.sin(t * 1.6);
     const y = c.oy * spread + 32 * Math.sin(t * 0.43);
-    const target = R.path.point(along, x, y, this.v3);
-    this.steerClear(s, target, dt); // round the rocks, never through them
+    this.clearLine(s, along, x, y, dt); // round the rocks, never through them
+    const target = R.path.point(along, this.offX, this.offY, this.v3);
     const prev = this.v4.copy(s.pos);
     s.pos.lerp(target, 1 - Math.exp(-dt * (isTarget ? 12 : 3))); // (the villain sits right on his line: no lag for you to close into)
     s.vel.copy(s.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
@@ -2125,7 +2161,6 @@ export class Game {
 
   private pickEnemyTarget(s: Ship): Target {
     // Mostly the player; sometimes Juno, so the fight feels like a fight
-    if (this.wingman && this.wingman.alive && Math.random() < 0.25) return this.wingman;
     void s;
     return this.playerTarget();
   }
@@ -2221,9 +2256,10 @@ export class Game {
   // ===========================================================================
   private spawnMissile(pos: THREE.Vector3, vel: THREE.Vector3, target: Target | null, team: Team) {
     const obj = this.protoMissile.clone();
+    obj.scale.setScalar(4.5); // a proper missile (about 4 m), big enough to see fly
     obj.position.copy(pos);
     this.scene.add(obj);
-    this.missiles.push({ obj, pos: obj.position, vel: vel.clone(), target, life: team === 'ally' ? 4 : 9, team, decoyed: false });
+    this.missiles.push({ obj, pos: obj.position, vel: vel.clone(), target, life: team === 'ally' ? 7 : 9, team, decoyed: false });
   }
 
   private updateMissiles(dt: number) {
@@ -2231,8 +2267,10 @@ export class Game {
       m.life -= dt;
       // Yours are much faster than anything out here, so a locked missile always catches its target
       // Theirs are faster than you but turn wider: a well-timed flare beats them
-      const speed = m.team === 'ally' ? Math.max(460, this.player.speed + 240) : m.decoyed ? 260 : this.player.speed + 105;
-      const turn = m.team === 'ally' ? 6 : m.decoyed ? 5 : 2.4;
+      // (yours close at about 150 m/s, so you see it streak in; theirs reach you in about 2 s)
+      const speed = m.team === 'ally' ? Math.max(380, this.player.speed + 190) : m.decoyed ? 320 : this.player.speed + 165;
+      const turn = m.team === 'ally' ? 10 : m.decoyed ? 8 : 2.6;
+      const cur = m.vel.length(); // (read before m.vel is overwritten below)
       const fwd = this.v1.copy(m.vel).normalize();
       if (m.target && m.target.alive) {
         // Lead the target: head for where it will be when the missile gets there
@@ -2244,19 +2282,29 @@ export class Game {
         const ang = fwd.angleTo(want);
         if (ang > 1e-4) fwd.lerp(want, Math.min(1, (turn * dt) / ang)).normalize();
       }
-      m.vel.copy(fwd).multiplyScalar(Math.min(speed, m.vel.length() + (m.team === 'ally' ? 700 : 300) * dt));
+      m.vel.copy(fwd).multiplyScalar(Math.min(speed, cur + (m.team === 'ally' ? 700 : 300) * dt));
       m.pos.addScaledVector(m.vel, dt);
       m.obj.lookAt(this.v2.copy(m.pos).add(m.vel));
       // Rocket plume and a long smoke trail (theirs burn red)
       const flame: RGB = m.team === 'ally' ? [7, 3.5, 1.2] : [8, 1.6, 0.9];
-      this.particles.emit(m.pos.x, m.pos.y, m.pos.z, rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), flame, 2.2, 0.25, 1, 0.6, true);
-      for (let k = 0; k < 2; k++) { const back = this.v2.copy(m.vel).multiplyScalar(-dt * k * 0.5).add(m.pos); this.particles.emit(back.x, back.y, back.z, rnd(-1.2, 1.2), rnd(-1.2, 1.2), rnd(-1.2, 1.2), [0.5, 0.5, 0.58], 2.6, 1.6, 1, 2.6); }
+      this.particles.emit(m.pos.x, m.pos.y, m.pos.z, rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), flame, 4.5, 0.3, 1, 1.2, true);
+      for (let k = 0; k < 4; k++) { const back = this.v2.copy(m.vel).multiplyScalar(-dt * k * 0.25).add(m.pos); this.particles.emit(back.x, back.y, back.z, rnd(-1.5, 1.5), rnd(-1.5, 1.5), rnd(-1.5, 1.5), [0.55, 0.55, 0.62], 3.4, 1.8, 1, 3.6); }
       // Hits
       if (m.team === 'ally') {
         for (const t of this.hostiles()) {
-          if (t.pos.distanceTo(m.pos) < t.radius + 5) { this.hitTarget(t, MISSILE_DMG, m.pos, true); this.hitMark = 1; m.life = 0; break; }
+          if (t.pos.distanceTo(m.pos) < t.radius + (t === m.target ? 14 : 5)) { // proximity fuse on the locked target
+            this.hitTarget(t, MISSILE_DMG, m.pos, true); this.hitMark = 1;
+            this.explode(m.pos, 1.8, 'fire', (t as { vel?: THREE.Vector3 }).vel); sfx('missileHit') || gsfx.rock();
+            if ('maxHp' in t) this.popup(t.pos, 'MISSILE HIT', '#fb923c');
+            m.life = -2; break;
+          }
         }
-      } else if (!m.decoyed && this.player.alive && m.pos.distanceTo(this.player.pos) < 9) {
+      } else if (m.decoyed) {
+        // Chasing a flare: it bursts on it, well clear of you
+        // bursts on the flare (or as its fuse runs out), but never right on top of you
+        const away = m.pos.distanceTo(this.player.pos) > 35;
+        if (away && ((m.target && m.pos.distanceTo(m.target.pos) < 20) || m.life < 2.2)) { this.explode(m.pos, 1.8, 'fire'); sfx('missileHit') || gsfx.rock(); m.life = -2; }
+      } else if (this.player.alive && m.pos.distanceTo(this.player.pos) < 9) {
         this.damagePlayer(24, m.pos);
         this.explode(m.pos, 1.2, 'fire');
         m.life = 0;
@@ -2318,13 +2366,19 @@ export class Game {
     this.mines = this.mines.filter(m => { if (m.alive && this.mines.length < 40) return true; this.scene.remove(m.obj); return false; });
   }
 
-  private spawnFlares(pos: THREE.Vector3, vel: THREE.Vector3, team: Team) {
-    for (let i = 0; i < 6; i++) {
+  private spawnFlares(pos: THREE.Vector3, vel: THREE.Vector3, team: Team, toward?: THREE.Vector3) {
+    // A fan of burning flares thrown out to both sides and up (like a fighter's), drifting with you so
+    // you can watch the missile peel off after them
+    const q = this.player.quat;
+    for (let i = 0; i < 8; i++) {
       const sprite = new THREE.Sprite(this.flareMat);
-      sprite.scale.setScalar(7);
+      sprite.scale.setScalar(12);
       sprite.position.copy(pos);
       this.scene.add(sprite);
-      this.flares.push({ pos: sprite.position, vel: vel.clone().multiplyScalar(0.5).add(this.v1.set(rnd(-30, 30), rnd(-40, 10), rnd(-30, 30))), life: 2.5, sprite });
+      const side = i % 2 ? 1 : -1;
+      const out = this.v1.set(side * rnd(45, 85), rnd(15, 55), rnd(-25, 10)).applyQuaternion(q);
+      if (toward) out.multiplyScalar(0.6).addScaledVector(toward, rnd(110, 160)); // fired out at the incoming missile
+      this.flares.push({ pos: sprite.position, vel: vel.clone().multiplyScalar(0.94).add(out), life: 2.2, sprite });
     }
     void team;
   }
@@ -2332,10 +2386,10 @@ export class Game {
   private updateFlares(dt: number) {
     for (const f of this.flares) {
       f.life -= dt;
-      f.vel.multiplyScalar(1 - dt * 0.8);
       f.pos.addScaledVector(f.vel, dt);
-      f.sprite.scale.setScalar(5 + Math.random() * 4);
-      this.particles.emit(f.pos.x, f.pos.y, f.pos.z, rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), [6, 4, 2], 1.4, 0.4, 1, 0.5, true);
+      f.sprite.scale.setScalar(9 + Math.random() * 6);
+      this.particles.emit(f.pos.x, f.pos.y, f.pos.z, rnd(-2, 2), rnd(-2, 2), rnd(-2, 2), [8, 5, 2.2], 2.6, 0.5, 1, 1.2, true);
+      this.particles.emit(f.pos.x, f.pos.y, f.pos.z, rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), [0.6, 0.6, 0.65], 2.4, 1.2, 1, 2.2);
     }
     this.flares = this.flares.filter(f => { if (f.life > 0) return true; this.scene.remove(f.sprite); return false; });
   }
@@ -2496,6 +2550,13 @@ export class Game {
 
   private hitTarget(t: Target, amount: number, at: THREE.Vector3, byMissile: boolean) {
     if ((t as unknown as Hazard).spin) { this.damageHazard(t as unknown as Hazard, amount); return; }
+    if (t === this.raceCore) {
+      const c = this.raceCore;
+      c.hp -= amount;
+      this.flashes.spawn(at, 30, [4, 2, 1], 0.12);
+      if (c.hp <= 0) this.blowGate();
+      return;
+    }
     if (t.kind === 'torpedo') {
       const tp = t as Torpedo;
       tp.hp -= amount;
@@ -2672,7 +2733,7 @@ export class Game {
     this.player.speed = HANDLING.cruise;
     this.player.vel.copy(R.f.tan).multiplyScalar(HANDLING.cruise);
     this.player.hull = Math.max(this.player.hull, this.player.maxHull * 0.6);
-    if (this.wingman) { R.path.point(-24, 40, 7, this.wingman.pos); this.wingman.quat.copy(this.player.quat); this.wingman.vel.copy(this.player.vel); }
+    if (this.wingman) { R.path.point(-80, -16, 9, this.wingman.pos); this.wingman.quat.copy(this.player.quat); this.wingQ.copy(this.player.quat); this.wingman.vel.copy(this.player.vel); }
   }
 
   private beginAct(n: number, fresh: boolean) {
@@ -2777,7 +2838,7 @@ export class Game {
         break;
       }
       case 4: {
-        // The race: Voss on the grid beside you, rings down the trench, the gate at the end
+        // The race: Voss on the grid beside you, a denser belt down the trench, his jump gate at the end
         const v = this.spawnShip('voss', 'enemy', R.path.point(R.s + 6, 36, 0, new THREE.Vector3()), R.path.tangent(R.s + 6, new THREE.Vector3()), 'scripted');
         v.hp = v.maxHp = 9999;
         v.floor = 9999;
@@ -2786,6 +2847,17 @@ export class Game {
         p.speed = 0;
         p.vel.set(0, 0, 0);
         const fr = newFrame();
+        const gate = this.race!.gate;
+        intro.push({
+          // His jump gate tears open at the far end of the trench: he means to get through it with the key
+          dur: 3.6,
+          start: () => { this.banner('VOSS\u2019S JUMP GATE', 'Get there before him and blow it up', 'warn', 4); sfx('portalOpen') || gsfx.charge(); this.flashes.spawn(gate.position, 400, [2, 3, 6], 0.8); },
+          cam: (t, c) => {
+            R.path.frame(RACE_LEN - 520 + t * 90, fr);
+            c.pos.copy(fr.pos).addScaledVector(fr.up, 60 - t * 15).addScaledVector(fr.right, 90 - t * 40);
+            c.look.copy(gate.position); c.fov = 55 - t * 6;
+          },
+        });
         intro.push({
           dur: 4, line: LINES.act4Start[0],
           cam: (t, c) => {
@@ -2876,7 +2948,9 @@ export class Game {
     }
   }
 
+  private cutEndedAt = -1e9; // (Esc skips a cutscene, and the browser also lets go of the mouse on Esc)
   private endCutscene() {
+    this.cutEndedAt = performance.now();
     const c = this.cut;
     if (!c) return;
     this.cut = null;
@@ -3183,7 +3257,7 @@ export class Game {
       if (this.time >= this.nextActAt && !this.comms.length && this.time > this.commsUntil - 1) this.advance();
       return;
     }
-    if (this.race || this.portal) return; // the race and the wormhole run themselves
+    if (this.race || (this.portal && this.portalArmed)) return; // the race and the wormhole run themselves
     const q = this.quarry;
     const R = this.route;
     if (!q || !R || this.phase !== 'playing') return;
@@ -3240,9 +3314,11 @@ export class Game {
       case 1:
         if (frac < 0.5 && once('taunt')) { this.flags.mines = 1; this.say(LINES.act1Taunt); }
         if (frac < 0.28 && once('plead')) this.say(LINES.act1Plead);
+        if (frac <= 0.32 && once('gate')) this.openPortalAhead(ACT_LOCATION[n]);
         if (down && once('down')) this.endAct1(q);
         break;
       case 2:
+        if (frac <= 0.32 && once('gate')) this.openPortalAhead(ACT_LOCATION[n]);
         if (down && once('down')) this.endAct2(q);
         break;
       case 3:
@@ -3434,8 +3510,8 @@ export class Game {
     L.x += (wx - L.x) * (1 - Math.exp(-dt * 1.5));
     L.y += (wy - L.y) * (1 - Math.exp(-dt * 1.5));
     const prev = this.ta.copy(s.pos);
-    R.path.point(along, L.x, L.y, s.pos);
-    this.steerClear(s, s.pos, dt);
+    this.clearLine(s, along, L.x, L.y, dt);
+    R.path.point(along, this.offX, this.offY, s.pos);
     s.vel.copy(s.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
     s.speed = s.vel.length();
     const f = R.path.frame(along, this.chaseFrame);
@@ -3494,16 +3570,22 @@ export class Game {
     if (p.flares <= 0) { gsfx.ui(); this.hudFlash('flares'); return; }
     p.flares--;
     this.flareCd = 0.8;
-    this.spawnFlares(p.pos, p.vel, 'ally');
+    // throw them out towards the nearest missile coming for you, so it meets them well short of you
+    let threat: Missile | null = null, td = Infinity;
+    for (const m of this.missiles) if (m.team === 'enemy' && !m.decoyed) { const d = m.pos.distanceTo(p.pos); if (d < td) { td = d; threat = m; } }
+    this.spawnFlares(p.pos, p.vel, 'ally', threat ? this.v4.copy(threat.pos).sub(p.pos).normalize() : undefined);
     sfx('flare') || gsfx.charge();
+    // Every missile on its way to you goes for a flare instead (the nearest one to it) and bursts on it
+    const fresh = this.flares.slice(-8);
     for (const m of this.missiles) {
       if (m.team !== 'enemy' || m.decoyed) continue;
       const d = m.pos.distanceTo(p.pos);
-      if (d < 25) continue; // too late
+      if (d < 12) continue; // too late
       m.decoyed = true;
-      const f = this.flares[this.flares.length - 1 - Math.floor(Math.random() * 3)];
-      m.target = f ? ({ pos: f.pos, alive: true, radius: 3 } as unknown as Target) : null;
-      m.life = Math.min(m.life, 0.4 + d / 500);
+      let best = fresh[0], bd = Infinity;
+      for (const f of fresh) { const fd = f.pos.distanceTo(m.pos); if (fd < bd) { bd = fd; best = f; } }
+      m.target = best ? ({ pos: best.pos, alive: true, radius: 3 } as unknown as Target) : null;
+      m.life = Math.min(m.life, 3);
     }
   }
 
@@ -3604,6 +3686,7 @@ export class Game {
     this.portal?.dispose();
     const tint = to === 'cinder' ? hdr(2.4, 0.9, 0.35) : hdr(0.45, 1.1, 2.6);
     const portal = new Portal(90, tint);
+    this.portalArmed = true;
     const fwd = this.v1.set(0, 0, 1).applyQuaternion(p.quat);
     fwd.y *= 0.3;
     fwd.normalize();
@@ -3622,10 +3705,45 @@ export class Game {
     this.banner('A WORMHOLE IS OPEN', 'Fly through it before it closes', 'info', 3.4);
   }
 
+  /** Near the end of an act, with the villain badly hurt, a wormhole opens far up the route: his way
+   *  out. It stays ahead of him (he never makes it), and once he's beaten it's yours to fly through. */
+  private portalArmed = true;
+  private portalS = 0;
+  private openPortalAhead(to: LocationId) {
+    const R = this.route;
+    if (!R || this.portal) return;
+    const tint = to === 'cinder' ? hdr(2.4, 0.9, 0.35) : hdr(0.45, 1.1, 2.6);
+    const portal = new Portal(90, tint);
+    this.portalS = R.qs + 1600;
+    this.placePortalOnRoute(portal);
+    portal.setOpen(true);
+    this.scene.add(portal.group);
+    this.portal = portal;
+    this.portalT = 0;
+    this.portalTo = to;
+    this.portalArmed = false;
+    sfx('portalOpen') || gsfx.charge();
+    sfx('portalLoop', true);
+    this.flashes.spawn(portal.group.position, 300, [3, 4, 7], 0.7);
+    this.banner('A WORMHOLE IS OPENING AHEAD', 'He\u2019s running for it. Finish him first!', 'warn', 3);
+  }
+
+  private placePortalOnRoute(P: Portal) {
+    const R = this.route!;
+    R.path.point(this.portalS, 0, 10, P.group.position);
+    P.group.lookAt(R.path.point(this.portalS - 200, 0, 10, this.v1));
+  }
+
   private updatePortal(dt: number, playing: boolean) {
     const P = this.portal;
     if (!P) return;
     P.update(dt, this.time);
+    if (this.portalTo && !this.portalArmed) {
+      // Still his: it keeps its distance ahead of him (he never quite reaches it)
+      const R = this.route;
+      if (R && R.qs + 900 > this.portalS) { this.portalS = R.qs + 900; this.placePortalOnRoute(P); }
+      return;
+    }
     if (!this.portalTo) {
       // The exit portal you came out of closes behind you
       if (this.time > this.portalCloseAt) P.setOpen(false);
@@ -3666,18 +3784,9 @@ export class Game {
   // ===========================================================================
   private setupRace(v: Ship) {
     const R = this.route!;
-    const ringGeo = new THREE.TorusGeometry(RING_R, 1.5, 12, 72);
+    // (no rings: just the asteroids between you and his gate)
+    const ringGeo = new THREE.BufferGeometry();
     const rings: Race['rings'] = [];
-    for (let i = 0; i < RACE_RINGS; i++) {
-      const at = 750 + i * ((RACE_LEN - 1500) / (RACE_RINGS - 1));
-      const x = Math.sin(i * 1.7 + 0.4) * 75, y = Math.cos(i * 1.3) * 38;
-      const mat = new THREE.MeshBasicMaterial({ color: hdr(0.6, 2.6, 4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-      const obj = new THREE.Mesh(ringGeo, mat);
-      R.path.point(at, x, y, obj.position);
-      obj.lookAt(this.v1.copy(obj.position).add(R.path.tangent(at, this.v2)));
-      this.scene.add(obj);
-      rings.push({ s: at, x, y, obj, passed: false, missed: false, vPassed: false });
-    }
     // The jump gate: a huge ring with its field shimmering inside it
     const gate = new THREE.Group();
     const frame = new THREE.Mesh(new THREE.TorusGeometry(150, 11, 24, 128), this.assets.hullMat);
@@ -3698,15 +3807,35 @@ export class Game {
     R.path.point(RACE_LEN, 0, 0, gate.position);
     gate.lookAt(this.v1.copy(gate.position).sub(R.path.tangent(RACE_LEN, this.v2)));
     this.scene.add(gate);
+    // Its power core, in the middle of the field: shoot it (guns and missiles) to blow the gate
+    const core = glowSprite(this.assets, hdr(4, 1.6, 0.7), 70);
+    gate.add(core);
+    this.raceCore = { kind: 'torpedo', obj: core, pos: gate.position, vel: new THREE.Vector3(), hp: GATE_HP, maxHp: GATE_HP, alive: true, radius: 75, life: Infinity } as Torpedo & { maxHp: number };
     this.race = {
       voss: v, vs: R.s + 6, vSpeed: 0, vBurst: 0, x: 34, y: 0, rings, next: 0, vNext: 0, gate, countdown: 4.3,
       started: false, done: false, burst: 0, lead: 0, leadT: 0, said: {},
     };
     this.raceField = field;
     this.raceRingGeo = ringGeo;
+    this.layoutField(true); // no rocks through the gate
   }
 
   private raceField: Portal | null = null;
+  private raceCore: (Torpedo & { maxHp: number }) | null = null;
+
+  /** The gate's core is destroyed: the whole gate goes up, right in front of Voss */
+  private blowGate() {
+    const r = this.race, c = this.raceCore;
+    if (!r || !c || r.done) return;
+    c.alive = false;
+    this.explode(c.pos, 6, 'fire');
+    this.explode(c.pos, 4, 'plasma');
+    this.flashes.spawn(c.pos, 600, [5, 3, 2], 0.9);
+    this.shockwaves.spawn(c.pos, 420, [3, 1.6, 1], 1.1, this.camera.position);
+    this.trauma = Math.min(1, this.trauma + 0.6);
+    this.addScore(5000, c.pos, '+5000 GATE DESTROYED');
+    this.finishRace(true);
+  }
   private raceRingGeo: THREE.BufferGeometry | null = null;
 
   private clearRace() {
@@ -3715,6 +3844,7 @@ export class Game {
     for (const g of r.rings) { this.scene.remove(g.obj); (g.obj.material as THREE.Material).dispose(); }
     this.raceRingGeo?.dispose();
     this.raceField?.dispose();
+    this.raceCore = null;
     r.gate.removeFromParent();
     r.gate.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry) m.geometry.dispose(); });
     this.race = null;
@@ -3740,7 +3870,7 @@ export class Game {
       r.started = true;
       p.speed = HANDLING.cruise * 0.7;
       sfx('countdown', 0) || gsfx.wave();
-      this.banner('GO!', 'First one through the gate keeps the key', 'good', 1.4);
+      this.banner('GO!', 'Reach his gate first and blow it up', 'good', 2);
     }
   }
 
@@ -3748,7 +3878,7 @@ export class Game {
     const r = this.race, R = this.route;
     if (!r || !R) return null;
     return {
-      place: R.s >= r.vs ? 1 : 2, ring: r.next, rings: RACE_RINGS, toGate: Math.max(0, Math.round(RACE_LEN - R.s)),
+      place: R.s >= r.vs ? 1 : 2, gate: this.raceCore ? Math.max(0, this.raceCore.hp / this.raceCore.maxHp) : 0, toGate: Math.max(0, Math.round(RACE_LEN - R.s)),
       gap: Math.round(Math.abs(R.s - r.vs)), countdown: r.started ? null : Math.max(0, Math.ceil(r.countdown)), burst: r.burst > 0,
     };
   }
@@ -3756,14 +3886,6 @@ export class Game {
   private updateRace(dt: number, playing: boolean) {
     const r = this.race!, R = this.route, p = this.player, v = r.voss;
     this.raceField?.update(dt, this.time);
-    // Rings: the next one glows and pulses; ones you hit flash green, ones you miss go dark red
-    r.rings.forEach((g, i) => {
-      const m = g.obj.material as THREE.MeshBasicMaterial;
-      if (g.passed) m.color.setRGB(0.4, 3, 0.8, THREE.LinearSRGBColorSpace).multiplyScalar(Math.max(0.05, 1 - (this.time - (g.obj.userData.hitAt ?? 0)) * 1.5));
-      else if (g.missed) m.color.setRGB(0.5, 0.06, 0.04, THREE.LinearSRGBColorSpace);
-      else if (i === r.next) { m.color.setRGB(0.8, 3.4, 5.2, THREE.LinearSRGBColorSpace).multiplyScalar(0.8 + 0.4 * Math.sin(this.time * 7)); g.obj.scale.setScalar(1 + 0.05 * Math.sin(this.time * 7)); }
-      else m.color.setRGB(0.25, 0.9, 1.5, THREE.LinearSRGBColorSpace);
-    });
     if (!R) return;
     if (!r.started) {
       // On the grid beside you
@@ -3773,42 +3895,26 @@ export class Game {
       this.shipEngines(v, dt, 0.25 + 0.2 * Math.max(0, Math.sin(this.time * 3)), 0);
       return;
     }
-    r.burst = Math.max(0, r.burst - dt);
-    // Through the rings? (or past them, missed)
-    while (r.next < r.rings.length && R.s > r.rings[r.next].s - 1) {
-      const g = r.rings[r.next];
-      const tan = R.path.tangent(g.s, this.v1);
-      const off = this.v2.copy(p.pos).sub(g.obj.position);
-      off.addScaledVector(tan, -off.dot(tan));
-      if (off.length() < RING_R + 3) {
-        g.passed = true;
-        g.obj.userData.hitAt = this.time;
-        r.burst = 1.5;
-        p.energy = Math.min(1, p.energy + 0.22);
-        sfx('checkpoint') || gsfx.pickup();
-        this.flashes.spawn(g.obj.position, 60, [0.6, 3, 1.2], 0.35);
-      } else { g.missed = true; gsfx.ui(); }
-      r.next++;
-    }
+    r.burst = 0;
     if (r.done) return;
     // Voss: rides the trench, hitting most of the rings. The pace is set so a good run beats him:
     // he eases off when he's well ahead and pushes when he's behind, so it stays close.
     const gap = r.vs - R.s; // + he's ahead
     let want = 232 * [0.94, 1, 1.05][['cadet', 'pilot', 'ace'].indexOf(this.difficulty)];
     if (gap > 220) want -= Math.min(55, (gap - 220) * 0.12);
-    else if (gap < -160) want += Math.min(75, (-160 - gap) * 0.18);
+    else if (gap < -160) want += Math.min(50, (-160 - gap) * 0.14);
     r.vBurst = Math.max(0, r.vBurst - dt);
     if (r.vBurst > 0) want += 55;
-    while (r.vNext < r.rings.length && r.vs > r.rings[r.vNext].s) { if (Math.random() < 0.78) r.vBurst = 1.2; r.vNext++; }
+    // now and then he lights his afterburner
+    if (r.vBurst <= 0 && Math.random() < dt / 5) r.vBurst = 1.2;
     r.vSpeed += (want - r.vSpeed) * (1 - Math.exp(-dt * 1.2));
     r.vs += r.vSpeed * dt;
-    const ring = r.rings[r.vNext];
     const k = 1 - Math.exp(-dt * 1.3);
-    r.x += ((ring ? ring.x : 0) + 8 * Math.sin(this.time * 0.8) - r.x) * k;
-    r.y += ((ring ? ring.y : 0) - r.y) * k;
+    r.x += (40 * Math.sin(this.time * 0.37) + 8 * Math.sin(this.time * 0.8) - r.x) * k;
+    r.y += (18 * Math.sin(this.time * 0.29) - r.y) * k;
     const prev = this.v3.copy(v.pos);
-    R.path.point(r.vs, r.x, r.y, v.pos);
-    this.steerClear(v, v.pos, dt);
+    this.clearLine(v, r.vs, r.x, r.y, dt);
+    R.path.point(r.vs, this.offX, this.offY, v.pos);
     v.vel.copy(v.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
     v.speed = v.vel.length();
     const f = R.path.frame(r.vs, this.chaseFrame);
@@ -3831,8 +3937,8 @@ export class Game {
     const prog = R.s / RACE_LEN;
     if (prog > 0.6 && !r.said.taunt) { r.said.taunt = 1; this.say(LINES.act4Taunt); }
     if (prog > 0.85 && !r.said.final) { r.said.final = 1; this.say(LINES.act4Final); }
-    if (R.s >= RACE_LEN) this.finishRace(true);
-    else if (r.vs >= RACE_LEN) this.finishRace(false);
+    if (prog > 0.75 && !r.said.shoot) { r.said.shoot = 1; this.banner('THE GATE IS IN RANGE', 'Shoot its core! Guns and missiles', 'warn', 2.6); }
+    if (r.vs >= RACE_LEN - 40) this.finishRace(false); // he made it through
   }
 
   private finishRace(win: boolean) {
@@ -3855,7 +3961,7 @@ export class Game {
     this.playCutscene([
       {
         dur: 2.8, line: LINES.act4Win[0],
-        start: () => { this.raceField?.setOpen(false); sfx('portalLoop', false); },
+        start: () => { this.raceField?.setOpen(false); sfx('portalLoop', false); gate.traverse(o => { if ((o as THREE.Mesh).isMesh) o.visible = false; }); },
         cam: (t, c) => {
           // From beyond the gate, looking back through it at Voss
           c.pos.copy(gate.position).addScaledVector(tan, 160).add(this.v1.set(0, 40, 0));
@@ -4004,7 +4110,15 @@ export class Game {
     if (n >= ACTS.length) { this.win(); return; }
     // The race starts right there in the trench (a quick fade to the starting grid)
     if (n === 3) { this.fade = 0; this.beginAct(4, true); return; }
-    // Otherwise a wormhole opens ahead: fly through it to follow him
+    // Otherwise the wormhole he was making for is yours (or, if it never opened, one opens ahead)
+    if (this.portal && this.portalTo && !this.portalArmed) {
+      this.portalArmed = true;
+      this.portalT = 0;
+      this.clearHostiles();
+      this.say(n === 1 ? LINES.act1Portal : LINES.act2Portal);
+      this.banner('THE WORMHOLE IS YOURS', 'Fly through it before it closes', 'info', 3.4);
+      return;
+    }
     this.openPortal(ACT_LOCATION[n]);
   }
 
@@ -4072,6 +4186,7 @@ export class Game {
     this.portal?.dispose();
     this.portal = null;
     this.portalTo = null;
+    this.portalArmed = true;
     for (const w of this.wrecks) disposeWreck(w);
     this.wrecks = [];
     this.deathWreck = null;
@@ -4283,11 +4398,11 @@ export class Game {
   private objective(): Snapshot['objective'] {
     if (this.phase !== 'playing' || !this.act) return null;
     const n = this.act;
-    if (this.portal && this.portalTo) return { title: `Fly into the wormhole to follow him to the ${LOCATION_INFO[this.portalTo].name}`, count: `${Math.round(this.portal.group.position.distanceTo(this.player.pos))} m` };
+    if (this.portal && this.portalTo && this.portalArmed) return { title: `Fly into the wormhole to follow him to the ${LOCATION_INFO[this.portalTo].name}`, count: `${Math.round(this.portal.group.position.distanceTo(this.player.pos))} m` };
     if (this.actDone) return { title: n >= ACTS.length ? 'Victory' : 'Objective complete. Stand by…' };
     if (this.race) {
       const R = this.route;
-      return { title: 'Race Voss to the gate. Fly through the rings for speed', count: R ? `${Math.max(0, Math.round(RACE_LEN - R.s)).toLocaleString()} m to the gate` : undefined };
+      return { title: 'Beat Voss to his jump gate and blow it up before he gets through', count: R ? `${Math.max(0, Math.round(RACE_LEN - R.s)).toLocaleString()} m to the gate` : undefined };
     }
     if (this.hunt.phase === 'lieutenants') {
       const [a, b] = LIEUTENANTS[n - 1];
@@ -4415,12 +4530,11 @@ export class Game {
       if (onScreen(pt)) {
         const sz = clamp(1100 / d, 12, 40);
         const up = clamp(1600 / d, 18, 70);
-        const col = p.lockT >= 1 ? '#f87171' : '#fde68a';
+        const col = p.lockT >= 1 ? '#f87171' : 'rgba(255,255,255,0.75)';
         c.strokeStyle = col;
         c.fillStyle = col;
         c.lineWidth = 2;
-        // Marker above him: a chevron, his distance and his health
-        c.beginPath(); c.moveTo(pt.x, pt.y - up + 8); c.lineTo(pt.x - 7, pt.y - up - 3); c.lineTo(pt.x + 7, pt.y - up - 3); c.closePath(); c.fill();
+        // Just his distance and health above him (no marker on the ship itself: it hides the design)
         c.fillText(`${Math.round(d)} m`, pt.x, pt.y - up - 10);
         if ('maxHp' in t) {
           const f = clamp((t as Ship).hp / (t as Ship).maxHp, 0, 1);
@@ -4438,7 +4552,7 @@ export class Game {
         }
         c.lineWidth = 1.5;
         // Lead pip: shoot here
-        if (this.isHostile(t)) {
+        if (this.isHostile(t) && this.lockHold) {
           const lp = proj(this.leadPoint(t, this.v2));
           if (lp.front) {
             c.fillStyle = 'rgba(254,240,138,0.95)';
@@ -4447,14 +4561,14 @@ export class Game {
             c.beginPath(); c.moveTo(pt.x, pt.y); c.lineTo(lp.x, lp.y); c.stroke();
           }
         }
-      } else drawArrow(pt, p.lockT >= 1 ? '#f87171' : '#fde68a', `${Math.round(d)} m`);
+      } else drawArrow(pt, p.lockT >= 1 ? '#f87171' : 'rgba(255,255,255,0.75)', `${Math.round(d)} m`);
     }
 
     // Objective markers
     const marks: { pos: THREE.Vector3; label: string }[] = [];
     if (this.quarryShown()) marks.push({ pos: this.quarry!.pos, label: ACTS[this.act - 1]?.target ?? '' });
     for (const l of this.hunt.lts) if (l.alive) marks.push({ pos: l.pos, label: l.lt!.name });
-    if (this.portal && this.portalTo) marks.push({ pos: this.portal.group.position, label: 'WORMHOLE' });
+    if (this.portal && this.portalTo && this.portalArmed) marks.push({ pos: this.portal.group.position, label: 'WORMHOLE' });
     if (this.race && !this.race.done) { const g = this.race.rings[this.race.next]; marks.push(g ? { pos: g.obj.position, label: `RING ${this.race.next + 1}` } : { pos: this.race.gate.position, label: 'GATE' }); }
     for (const m of marks) {
       const pt = proj(m.pos);
@@ -4465,12 +4579,8 @@ export class Game {
           c.save(); c.translate(pt.x, pt.y); c.rotate(Math.PI / 4); c.strokeRect(-7, -7, 14, 14); c.restore();
           c.fillStyle = '#facc15';
           c.fillText(`${m.label} ${d} m`, pt.x, pt.y + 22);
-        } else if (m.pos !== this.target?.pos) {
-          const up = clamp(1600 / d, 18, 70);
-          c.fillStyle = '#facc15';
-          c.fillText(m.label, pt.x, pt.y - up - 10);
         }
-      } else drawArrow(pt, '#facc15', `${m.label} ${d} m`);
+      } else if (m.pos !== this.target?.pos) drawArrow(pt, m.label === 'WORMHOLE' || m.label === 'GATE' ? '#facc15' : 'rgba(255,255,255,0.7)', `${m.label} ${d} m`); // (the target has its own arrow)
     }
 
     // Incoming missiles

@@ -144,26 +144,26 @@ export const LINES = {
   ],
   act3Race: [
     ['VOSS', 'Enough! You want the key? Then race me for it.'],
-    ['VOSS', 'The gate at the end of the trench is closing. Whoever goes through first keeps the key.'],
+    ['VOSS', 'My jump gate is open at the end of this trench. Once I’m through it, the key is gone for good.'],
     ['HALE', 'It’s a trick, but it’s the only way to stop him. Fly, Nova!'],
-    ['JUNO', 'Weapons won’t work near the gate’s field. This one is all speed.'],
+    ['JUNO', 'Beat him there and blow that gate. Guns and missiles on its core!'],
   ],
 
   // ---- Act IV: the race to the gate ----
-  act4Start: [['JUNO', 'Fly through the rings. Every ring gives you a burst of speed!']],
+  act4Start: [['JUNO', 'There’s his gate! Get there first and blow it up before he’s through!']],
   act4Ahead: [
     ['JUNO', 'You’re ahead! Don’t ease off now!'],
     ['HALE', 'Hold your line, Nova. You’ve got him.'],
   ],
   act4Behind: [
-    ['JUNO', 'He’s ahead! Hit the rings and boost!'],
+    ['JUNO', 'He’s ahead! Boost, and mind the rocks!'],
     ['VOSS', 'Keep up, pilot. Or don’t.'],
   ],
   act4Taunt: [['VOSS', 'The colonies were never yours to protect.']],
   act4Final: [['HALE', 'Last stretch! Everything you’ve got!']],
   act4Win: [
     ['VOSS', 'No. Not like this!'],
-    ['JUNO', 'You beat him through! The gate slammed shut on his ship.'],
+    ['JUNO', 'The gate’s gone! He flew straight into the blast.'],
     ['JUNO', 'I’ve got the key’s beacon. Pulling it in now.'],
     ['HALE', 'The key is safe, and so are the colonies. Come home, Nova.'],
   ],
