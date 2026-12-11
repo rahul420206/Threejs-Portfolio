@@ -5,7 +5,7 @@ export type Speaker = 'HALE' | 'JUNO' | 'DAX' | 'VOSS';
 
 export interface Banner { id: number; title: string; sub?: string; tone: 'info' | 'warn' | 'good' }
 export interface Comms { id: number; speaker: Speaker; text: string }
-export interface Objective { title: string; count?: string; progress?: number; timer?: number; bar?: { label: string; value: number; tone: 'good' | 'warn' | 'boss' } }
+export interface Objective { title: string; count?: string; progress?: number; timer?: number; bar?: { label: string; value: number; tone: 'good' | 'warn' | 'boss' }; bars?: { label: string; sub?: string; value: number; tone: 'good' | 'warn' | 'boss' }[] }
 // Map contents, in metres from the player (x east, z north). A 'route' blip carries the target's path in `pts`.
 export interface MapBlip { x: number; z: number; kind: 'player' | 'enemy' | 'ally' | 'station' | 'capital' | 'objective' | 'crystal' | 'voss' | 'belt' | 'target' | 'route' | 'mine'; heading?: number; r?: number; label?: string; color?: string; pts?: [number, number][] }
 export interface PlayerShipInfo { id: string; name: string; role: string; blurb: string; stats: { speed: number; agility: number; armor: number; firepower: number } }
@@ -63,6 +63,11 @@ export interface Snapshot {
   invertPitch: boolean;
   mouseSens: number; // 1..10 // pull back to dive (the default, as in GTA, is push forward to dive)
   chase: { range: number; danger: number } | null; // how far ahead the target is (0 close, 1 nearly lost)
+  // Training at the start of Act I: which control to try now (the game slows down until you do)
+  tutorial: { step: number; total: number; title: string; keys: string[]; hint: string } | null;
+  // Act IV's race: your place, rings, distance to the gate, and the start countdown
+  race: { place: 1 | 2; ring: number; rings: number; toGate: number; gap: number; countdown: number | null; burst: boolean } | null;
+  dying: boolean; // shot down: the wreck is breaking up (before the failure screen)
 }
 
 export class Store<T extends object> {

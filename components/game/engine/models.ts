@@ -83,7 +83,7 @@ export async function createAssets(lowDetail: boolean, pause: () => Promise<void
 
 export function flameMaterial(core: THREE.Color, edge: THREE.Color) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uPower: { value: 1 }, uCore: { value: core }, uEdge: { value: edge } },
+    uniforms: { uTime: { value: 0 }, uPower: { value: 1 }, uBoost: { value: 0 }, uCore: { value: core }, uEdge: { value: edge } },
     vertexShader: flameVert,
     fragmentShader: flameFrag,
     transparent: true,

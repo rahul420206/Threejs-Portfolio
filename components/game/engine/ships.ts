@@ -42,23 +42,131 @@ export type ShipKind = 'player' | 'phantom' | 'wingman' | 'raider' | 'fighter' |
 const hdr = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
 
 export const SHIP_SPECS: Record<ShipKind, { file: string; tex: string; length: number; flame: THREE.Color; edge: THREE.Color; tint?: number }> = {
-  player: { file: 'Striker', tex: 'Striker_Blue', length: 9, flame: hdr(1.3, 2.9, 5.2), edge: hdr(1.1, 0.3, 3) },
-  phantom: { file: 'Dispatcher', tex: 'Dispatcher_Purple', length: 19, flame: hdr(3.4, 1.2, 6), edge: hdr(1.6, 0.3, 3.4) },
-  wingman: { file: 'Challenger', tex: 'Challenger_Green', length: 10.5, flame: hdr(1.2, 4, 2), edge: hdr(0.3, 1.6, 0.8) },
-  raider: { file: 'Bob', tex: 'Bob_Orange', length: 14, flame: hdr(5, 2, 0.6), edge: hdr(2.4, 0.5, 0.1) },
-  fighter: { file: 'Insurgent', tex: 'Insurgent_Red', length: 16, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
-  heavy: { file: 'Spitfire', tex: 'Spitfire_Red', length: 17, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
-  bomber: { file: 'Omen', tex: 'Omen_Orange', length: 34, flame: hdr(5, 2.2, 0.6), edge: hdr(2.4, 0.6, 0.1) },
-  ace: { file: 'Zenith', tex: 'Zenith_Red', length: 18, flame: hdr(6, 0.8, 0.8), edge: hdr(3, 0.2, 0.4) },
-  voss: { file: 'Executioner', tex: 'Executioner_Blue', length: 25, flame: hdr(6, 0.6, 1.6), edge: hdr(3, 0.1, 1.2), tint: 0x4a4452 },
+  player: { file: 'Striker', tex: 'Striker_Blue', length: 13, flame: hdr(1.3, 2.9, 5.2), edge: hdr(1.1, 0.3, 3) },
+  phantom: { file: 'Dispatcher', tex: 'Dispatcher_Purple', length: 26, flame: hdr(3.4, 1.2, 6), edge: hdr(1.6, 0.3, 3.4) },
+  wingman: { file: 'Challenger', tex: 'Challenger_Green', length: 14, flame: hdr(1.2, 4, 2), edge: hdr(0.3, 1.6, 0.8) },
+  raider: { file: 'Bob', tex: 'Bob_Orange', length: 18, flame: hdr(5, 2, 0.6), edge: hdr(2.4, 0.5, 0.1) },
+  fighter: { file: 'Insurgent', tex: 'Insurgent_Red', length: 20, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
+  heavy: { file: 'Spitfire', tex: 'Spitfire_Red', length: 22, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
+  bomber: { file: 'Omen', tex: 'Omen_Orange', length: 44, flame: hdr(5, 2.2, 0.6), edge: hdr(2.4, 0.6, 0.1) },
+  ace: { file: 'Zenith', tex: 'Zenith_Red', length: 23, flame: hdr(6, 0.8, 0.8), edge: hdr(3, 0.2, 0.4) },
+  voss: { file: 'Executioner', tex: 'Executioner_Blue', length: 34, flame: hdr(6, 0.6, 1.6), edge: hdr(3, 0.1, 1.2), tint: 0x4a4452 },
 };
 
-// What you can fly (swap at the relay's hangar)
-export const PLAYER_SHIPS: { id: string; kind: ShipKind; name: string; role: string; blurb: string; stats: { speed: number; agility: number; armor: number; firepower: number }; mods: { agility: number; hullMul: number; damage: number; heatMul: number; speedMul: number; boostMul: number } }[] = [
-  { id: 'striker', kind: 'player', name: 'Striker', role: 'Interceptor', blurb: 'Balanced and nimble. The relay\u2019s frontline fighter.', stats: { speed: 3, agility: 4, armor: 3, firepower: 3 }, mods: { agility: 1, hullMul: 1, damage: 1, heatMul: 1, speedMul: 1, boostMul: 1 } },
-  { id: 'challenger', kind: 'wingman', name: 'Challenger', role: 'Heavy fighter', blurb: 'Thick armour and heavy cannons. Slower to turn, hits like a truck.', stats: { speed: 2, agility: 2, armor: 5, firepower: 5 }, mods: { agility: 0.82, hullMul: 1.5, damage: 1.6, heatMul: 1.2, speedMul: 0.92, boostMul: 0.9 } },
-  { id: 'phantom', kind: 'phantom', name: 'Phantom', role: 'Strike craft', blurb: 'Fastest boost and coolest-running guns. Paper-thin armour.', stats: { speed: 5, agility: 5, armor: 2, firepower: 3 }, mods: { agility: 1.15, hullMul: 0.75, damage: 0.9, heatMul: 0.7, speedMul: 1.12, boostMul: 1.25 } },
+// What you can fly (pick in the hangar). Every number here changes how the ship flies:
+//  speedMul: top speed on thrust · boostMul: boost speed · accel: how quickly it gets there
+//  agility: turn rate · hullMul: armour · damage: per bolt · fireRate: shots per second
+//  boostCap: size of the boost tank (how long a boost lasts)
+// Models shared with enemy ships get their own paint (`hue`: degrees round the colour wheel), so
+// you never look like the people you're fighting.
+export interface ShipMods { speedMul: number; boostMul: number; accel: number; agility: number; hullMul: number; damage: number; fireRate: number; boostCap: number }
+export interface PlayerShipDef {
+  id: string; kind: ShipKind; name: string; role: string; maker: string; blurb: string; length: number;
+  hue?: number; sat?: number; unlock?: 'campaign'; mods: ShipMods;
+}
+export const PLAYER_SHIPS: PlayerShipDef[] = [
+  { id: 'striker', kind: 'player', name: 'Striker', role: 'Interceptor', maker: 'Relay Defence Force', length: 13, blurb: 'The relay’s frontline fighter. Quick, nimble and easy to fly: the best all-rounder.', mods: { speedMul: 1, boostMul: 1, accel: 1, agility: 1, hullMul: 1, damage: 1, fireRate: 1, boostCap: 1 } },
+  { id: 'phantom', kind: 'phantom', name: 'Phantom', role: 'Prototype strike craft', maker: 'Relay Skunkworks', length: 15, blurb: 'The prototype Dax stole has a twin. The fastest ship you can fly, but it can’t take a hit.', mods: { speedMul: 1.1, boostMul: 1.22, accel: 1.3, agility: 1.12, hullMul: 0.72, damage: 0.9, fireRate: 1.05, boostCap: 1.1 } },
+  { id: 'zenith', kind: 'ace', name: 'Zenith', role: 'Duelist', maker: 'Captured Black Talon frame', length: 14, hue: 190, sat: 0.9, blurb: 'A captured Black Talon fighter in relay colours. Turns tighter than anything else out here.', mods: { speedMul: 1.04, boostMul: 1.05, accel: 1.1, agility: 1.32, hullMul: 0.9, damage: 1, fireRate: 1.15, boostCap: 0.95 } },
+  { id: 'insurgent', kind: 'fighter', name: 'Insurgent', role: 'Raider', maker: 'Outer Colonies Militia', length: 14, hue: 235, sat: 0.85, blurb: 'Built for hit and run: the biggest boost tank and quick off the mark.', mods: { speedMul: 1.06, boostMul: 1.15, accel: 1.22, agility: 1.06, hullMul: 0.85, damage: 0.95, fireRate: 1.1, boostCap: 1.45 } },
+  { id: 'challenger', kind: 'wingman', name: 'Challenger', role: 'Heavy fighter', maker: 'Relay Defence Force', length: 15, blurb: 'Juno’s ship. Thick armour and heavy cannons; slower to turn, but it hits like a truck.', mods: { speedMul: 0.93, boostMul: 0.92, accel: 0.88, agility: 0.86, hullMul: 1.5, damage: 1.5, fireRate: 0.95, boostCap: 1 } },
+  { id: 'spitfire', kind: 'heavy', name: 'Spitfire', role: 'Gunship', maker: 'Kepler Mining Guild', length: 15, hue: 150, sat: 0.8, blurb: 'Four cannons and a deep magazine. Whatever’s in front of it is in trouble.', mods: { speedMul: 0.96, boostMul: 0.95, accel: 0.95, agility: 0.92, hullMul: 1.25, damage: 1.25, fireRate: 1.3, boostCap: 0.9 } },
+  { id: 'bulldog', kind: 'raider', name: 'Bulldog', role: 'Brawler', maker: 'Kepler Mining Guild', length: 14, hue: 175, sat: 0.75, blurb: 'Mining-tug armour bolted to a fighter frame. Slow, ugly and almost impossible to kill.', mods: { speedMul: 0.9, boostMul: 0.94, accel: 0.95, agility: 0.95, hullMul: 1.75, damage: 1.1, fireRate: 1, boostCap: 1 } },
+  { id: 'omen', kind: 'bomber', name: 'Omen', role: 'Gunboat', maker: 'Relay Defence Force', length: 22, hue: 165, sat: 0.7, blurb: 'A light gunboat. Massive armour and firepower, and you’ll have to plan your turns.', mods: { speedMul: 0.86, boostMul: 0.88, accel: 0.75, agility: 0.7, hullMul: 2.1, damage: 1.6, fireRate: 1.1, boostCap: 1.2 } },
+  { id: 'nightfang', kind: 'voss', name: 'Nightfang', role: 'Warlord’s fighter', maker: 'Obsidian Armada', length: 17, unlock: 'campaign', blurb: 'Kael Voss’s own fighter. Beat him to the gate and it’s yours.', mods: { speedMul: 1.12, boostMul: 1.15, accel: 1.2, agility: 1.15, hullMul: 1.25, damage: 1.3, fireRate: 1.15, boostCap: 1.15 } },
 ];
+
+// Real numbers for the hangar's stat panel (and a 0..1 rating against the rest of the fleet)
+export const BASE_FLIGHT = { max: 215, boost: 300, turn: 77, hull: 100, shots: 11.8 };
+export function shipStats(d: PlayerShipDef) {
+  const m = d.mods;
+  return [
+    { key: 'speed', label: 'Top speed', value: Math.round(BASE_FLIGHT.max * m.speedMul), unit: 'm/s', raw: m.speedMul },
+    { key: 'boost', label: 'Boost', value: Math.round(BASE_FLIGHT.boost * m.boostMul), unit: 'm/s', raw: m.boostMul * (0.6 + 0.4 * m.boostCap) },
+    { key: 'accel', label: 'Acceleration', value: Math.round(m.accel * 100), unit: '', raw: m.accel },
+    { key: 'handling', label: 'Handling', value: Math.round(BASE_FLIGHT.turn * m.agility), unit: '°/s', raw: m.agility },
+    { key: 'armor', label: 'Armour', value: Math.round(BASE_FLIGHT.hull * m.hullMul), unit: 'hull', raw: m.hullMul },
+    { key: 'firepower', label: 'Firepower', value: Math.round(BASE_FLIGHT.shots * m.fireRate * m.damage * 10), unit: 'dps', raw: m.damage * m.fireRate },
+  ];
+}
+export function statRating(key: string, raw: number) {
+  const all = PLAYER_SHIPS.map(d => shipStats(d).find(x => x.key === key)!.raw);
+  const lo = Math.min(...all), hi = Math.max(...all);
+  return hi > lo ? 0.12 + 0.88 * ((raw - lo) / (hi - lo)) : 0.6;
+}
+
+// A repaint: the model's own texture turned round the colour wheel (keeps all its shading and decals)
+const liveries = new Map<string, THREE.Texture>();
+export function livery(src: THREE.Texture, hue: number, sat = 1): THREE.Texture {
+  const key = `${src.uuid}:${hue}:${sat}`;
+  const hit = liveries.get(key);
+  if (hit) return hit;
+  const img = src.image as HTMLImageElement | ImageBitmap;
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(img as CanvasImageSource, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height);
+  const px = d.data;
+  // Hue rotation in YIQ space, plus a saturation scale
+  const a = (hue * Math.PI) / 180, cs = Math.cos(a) * sat, sn = Math.sin(a) * sat;
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i], gg = px[i + 1], b = px[i + 2];
+    const y = 0.299 * r + 0.587 * gg + 0.114 * b;
+    const ii = 0.596 * r - 0.274 * gg - 0.322 * b;
+    const q = 0.211 * r - 0.523 * gg + 0.312 * b;
+    const i2 = ii * cs - q * sn, q2 = ii * sn + q * cs;
+    px[i] = y + 0.956 * i2 + 0.621 * q2;
+    px[i + 1] = y - 0.272 * i2 - 0.647 * q2;
+    px[i + 2] = y - 1.106 * i2 + 1.703 * q2;
+  }
+  g.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  t.flipY = src.flipY;
+  liveries.set(key, t);
+  return t;
+}
+
+// A ship's template at another size (the player's ships are sized for the cockpit view, not for
+// their enemy roles): geometry, engines, gun ports and damage points all scaled together
+const scaled = new Map<string, ShipTemplate>();
+export function scaledTemplate(t: ShipTemplate, length: number, key: string): ShipTemplate {
+  const k = length / t.length;
+  if (Math.abs(k - 1) < 1e-3) return t;
+  const hit = scaled.get(key);
+  if (hit) return hit;
+  const sv = (v: THREE.Vector3) => v.clone().multiplyScalar(k);
+  let out: ShipTemplate;
+  if (t.model) {
+    const g = new THREE.Group();
+    g.add(t.model.clone(true));
+    g.scale.setScalar(k);
+    out = { ...t, group: g, model: g, length, radius: t.radius * k, engines: t.engines.map(sv), hardpoints: t.hardpoints.map(sv), muzzles: t.muzzles.map(sv), flameGeo: flameGeometry(length * 0.05) };
+  } else {
+    const geo = t.mesh.geometry.clone();
+    geo.scale(k, k, k);
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, t.mesh.material);
+    const group = new THREE.Group();
+    group.add(mesh);
+    out = { group, mesh, length, radius: t.radius * k, engines: t.engines.map(sv), hardpoints: t.hardpoints.map(sv), muzzles: t.muzzles.map(sv), flameGeo: flameGeometry(length * 0.05) };
+  }
+  scaled.set(key, out);
+  return out;
+}
+
+/** The player's version of a ship: its size, and its own paint if the model is shared with enemies */
+export function playerShip(lib: ShipLibrary, a: Assets, def: PlayerShipDef) {
+  const t = scaledTemplate(lib[def.kind], def.length, def.id);
+  const inst = spawnShip(lib, def.kind, a, t);
+  if (def.hue && !t.model) {
+    const src = (lib[def.kind].mesh.material as THREE.MeshStandardMaterial).map;
+    if (src) { inst.mat.map = livery(src, def.hue, def.sat ?? 1); inst.mat.needsUpdate = true; }
+  }
+  return { template: t, inst };
+}
 
 export interface ShipTemplate {
   group: THREE.Group; // mesh + flames + glows, nose down +Z, centred
@@ -82,8 +190,39 @@ export interface ShipInstance {
   paint: () => void;
   mats: THREE.Material[]; // the model's own (per-ship) materials, to dispose with the ship
   flames: THREE.Mesh[];
+  cores: THREE.Mesh[]; // the short white-hot inner cone in each nozzle
   glows: THREE.Sprite[];
   flameMat: THREE.ShaderMaterial;
+  coreMat: THREE.ShaderMaterial;
+  glowSize: number;
+  engine: { throttle: number; boost: number; accel: number }; // smoothed, for the exhaust
+}
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+// Engine exhaust that answers the throttle: a short flicker at idle, a long plume at full thrust, a
+// longer white-hot one with bright shock diamonds on afterburner, and a surge while accelerating.
+// throttle 0..1, boost 0..1, accel: change in speed (m/s per second) / ~60, -1..1. Call every frame.
+export function driveEngines(inst: ShipInstance, len: number, time: number, dt: number, throttle: number, boost: number, accel: number, sputter = 1, reach = 1) {
+  const e = inst.engine;
+  e.throttle += (clamp(throttle, 0, 1) - e.throttle) * (1 - Math.exp(-dt * 7));
+  e.boost += (clamp(boost, 0, 1) - e.boost) * (1 - Math.exp(-dt * (boost > e.boost ? 9 : 3.5)));
+  e.accel += (clamp(accel, -1, 1) - e.accel) * (1 - Math.exp(-dt * 5));
+  const surge = Math.max(0, e.accel);
+  const power = (0.4 + 0.7 * e.throttle + 1.3 * e.boost * reach + 0.6 * surge) * sputter;
+  const L = reach * len * (0.14 + 0.32 * e.throttle + 0.55 * e.boost + 0.2 * surge) * (0.95 + 0.05 * Math.sin(time * 41 + len));
+  const w = 1 + 0.35 * e.boost + 0.15 * surge;
+  for (const f of inst.flames) f.scale.set(w, w, L);
+  for (const c of inst.cores) c.scale.set(0.5 * w, 0.5 * w, L * (0.38 + 0.12 * e.boost));
+  const u = inst.flameMat.uniforms, cu = inst.coreMat.uniforms;
+  u.uTime.value = cu.uTime.value = time;
+  u.uPower.value = power;
+  cu.uPower.value = power * 1.3;
+  u.uBoost.value = cu.uBoost.value = e.boost;
+  for (const g of inst.glows) {
+    g.scale.setScalar(inst.glowSize * (0.55 + 0.3 * power));
+    g.material.opacity = clamp(0.3 + 0.35 * power, 0, 1);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -234,8 +373,8 @@ export async function loadShips(a: Assets, pause: () => Promise<void> = async ()
 }
 
 // A ready-to-fly copy: shared geometry, its own paint (for hit flashes), flames and engine glow
-export function spawnShip(lib: ShipLibrary, kind: ShipKind, a: Assets): ShipInstance {
-  const t = lib[kind];
+export function spawnShip(lib: ShipLibrary, kind: ShipKind, a: Assets, template?: ShipTemplate): ShipInstance {
+  const t = template ?? lib[kind];
   const spec = SHIP_SPECS[kind];
   const group = new THREE.Group();
   let mat: THREE.MeshStandardMaterial;
@@ -268,9 +407,14 @@ export function spawnShip(lib: ShipLibrary, kind: ShipKind, a: Assets): ShipInst
     group.add(new THREE.Mesh(t.mesh.geometry, mat));
   }
   const flameMat = flameMaterial(spec.flame.clone(), spec.edge.clone());
+  // The inner core: near-white, tinted by the engine colour
+  const coreMat = flameMaterial(spec.flame.clone().lerp(new THREE.Color().setRGB(6, 6, 6.5, THREE.LinearSRGBColorSpace), 0.6), spec.flame.clone().multiplyScalar(1.2));
   const fgeo = t.flameGeo;
   const flames: THREE.Mesh[] = [];
+  const cores: THREE.Mesh[] = [];
   const glows: THREE.Sprite[] = [];
+  // A small glow at each nozzle (kept small: a big bright sprite hides the ship behind a blob of light)
+  const glowSize = t.length * 0.13;
   for (const e of t.engines) {
     const f = new THREE.Mesh(fgeo, flameMat);
     f.position.copy(e);
@@ -279,10 +423,16 @@ export function spawnShip(lib: ShipLibrary, kind: ShipKind, a: Assets): ShipInst
     f.renderOrder = 6;
     group.add(f);
     flames.push(f);
-    const g = glowSprite(a, spec.flame.clone().multiplyScalar(0.55), t.length * 0.28);
+    const c = new THREE.Mesh(fgeo, coreMat);
+    c.position.copy(e);
+    c.rotation.y = Math.PI;
+    c.renderOrder = 7;
+    group.add(c);
+    cores.push(c);
+    const g = glowSprite(a, spec.flame.clone().multiplyScalar(0.4), glowSize);
     g.position.copy(e);
     group.add(g);
     glows.push(g);
   }
-  return { group, mat, paint, mats, flames, glows, flameMat };
+  return { group, mat, paint, mats, flames, cores, glows, flameMat, coreMat, glowSize, engine: { throttle: 0.5, boost: 0, accel: 0 } };
 }

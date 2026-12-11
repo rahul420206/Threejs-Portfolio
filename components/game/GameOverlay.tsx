@@ -1,14 +1,15 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Volume2, VolumeX, RotateCcw, FolderGit2, FileText, Mail, Link2, Trophy, Pause, Play, Rocket, Gamepad2, Map as MapIcon, Crosshair, Gauge, ArrowRight, Home } from 'lucide-react';
+import { X, Volume2, VolumeX, RotateCcw, FolderGit2, FileText, Mail, Link2, Pause, Play, Map as MapIcon, Crosshair, Gauge, Home, Smartphone } from 'lucide-react';
 import { useGame, ALL_SKILLS } from './GameContext';
 import { Game } from './engine/Game';
 import { MapBlip, Snapshot } from './engine/store';
-import { DIFFICULTY, Difficulty } from './engine/upgrades';
-import { ACTS, PREMISE, SPEAKERS, LOCATION_INFO } from './engine/story';
+import { DIFFICULTY } from './engine/upgrades';
+import { ACTS, SPEAKERS, LOCATION_INFO } from './engine/story';
 import { Portrait } from './Portrait';
-import { PLAYER_SHIPS, shipCredits } from './engine/ships';
-import { gsfx } from './engine/audio';
+import { MainMenu } from './Menu';
+import { HangarView } from './HangarView';
+import { LeaderboardPanel, SubmitScore } from './Leaderboard';
 import { PERSONAL_INFO } from '../../constants';
 import { isMuted, setMuted } from '../../utils/sound';
 
@@ -16,6 +17,9 @@ const scrollToSection = (id: string) => setTimeout(() => document.getElementById
 
 const Kbd = ({ children }: { children: React.ReactNode }) => (
   <kbd className="px-1.5 py-0.5 rounded border border-white/25 bg-white/5 text-[10px] text-white/80 font-mono">{children}</kbd>
+);
+const KeyCap = ({ children }: { children: React.ReactNode }) => (
+  <kbd className="min-w-[2.6rem] px-3 py-2 rounded-lg border-2 border-white/40 border-b-4 bg-white/10 text-sm md:text-base font-bold text-white font-mono text-center shadow-[0_0_20px_rgba(103,232,249,0.25)]">{children}</kbd>
 );
 
 
@@ -78,130 +82,7 @@ const Cinema = ({ game, s }: { game: Game; s: Snapshot }) => {
   );
 };
 
-// ---------------------------------------------------------------------------
-// Hangar: pick your ship
-// ---------------------------------------------------------------------------
-const Hangar = ({ game, s, onClose }: { game: Game; s: Snapshot; onClose: () => void }) => (
-  <motion.div key="hangar" data-hangar-open initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 pointer-events-auto overflow-y-auto" data-game-ui>
-    <div className="w-full max-w-4xl">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="font-mono text-[10px] tracking-[0.35em] text-cyan-300/80">PERIHELION RELAY · HANGAR BAY</p>
-          <h2 className="mt-1 text-2xl md:text-4xl font-bold text-white">Choose your ship</h2>
-        </div>
-        <button onClick={onClose} className="flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-2 font-mono text-xs text-gray-200 hover:border-white/50"><X size={14} /> DONE</button>
-      </div>
-      <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {PLAYER_SHIPS.map(sh => {
-          const on = s.shipId === sh.id;
-          return (
-            <button key={sh.id} onClick={() => game.selectShip(sh.id)} className={`text-left rounded-2xl border p-4 transition-all ${on ? 'border-cyan-300/70 bg-cyan-400/10 shadow-[0_0_30px_rgba(34,211,238,0.25)]' : 'border-white/10 bg-[#0b0b16]/90 hover:border-white/30'}`}>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] tracking-[0.3em] text-gray-400">{sh.role.toUpperCase()}</span>
-                {on && <span className="font-mono text-[10px] tracking-[0.2em] text-cyan-300">SELECTED</span>}
-              </div>
-              <div className="mt-2 text-xl font-bold text-white">{sh.name}</div>
-              <div className="mt-1 text-xs text-gray-400 min-h-[2.5rem]">{sh.blurb}</div>
-              <div className="mt-3 space-y-1.5">
-                {(['speed', 'agility', 'armor', 'firepower'] as const).map(k => (
-                  <div key={k} className="flex items-center gap-2 font-mono text-[10px] text-gray-400">
-                    <span className="w-16 uppercase tracking-widest">{k}</span>
-                    <div className="flex gap-1">{[1, 2, 3, 4, 5].map(i => <span key={i} className={`h-1.5 w-5 -skew-x-12 ${i <= sh.stats[k] ? 'bg-cyan-300' : 'bg-white/10'}`} />)}</div>
-                  </div>
-                ))}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-      <p className="mt-4 font-mono text-[10px] text-gray-500">You can swap ships any time you're at the relay and the area is clear.</p>
-    </div>
-  </motion.div>
-);
-
 const RANK_COLOR: Record<string, string> = { S: '#facc15', A: '#67e8f9', B: '#a78bfa', C: '#94a3b8', D: '#64748b' };
-
-// ---------------------------------------------------------------------------
-// Title
-// ---------------------------------------------------------------------------
-const Title = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => void }) => {
-  const best = s.board[0];
-  const [hangar, setHangar] = useState(false);
-  const ship = PLAYER_SHIPS.find(x => x.id === s.shipId);
-  if (hangar) return <Hangar game={game} s={s} onClose={() => setHangar(false)} />;
-  return (
-    <motion.div
-      key="title"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0, transition: { duration: 0.35 } }}
-      transition={{ duration: 0.9, delay: 0.2 }}
-      className="absolute inset-0 flex flex-col justify-end p-5 md:p-12 pointer-events-none overflow-y-auto"
-      style={{ background: 'linear-gradient(to top, rgba(2,2,8,0.92) 0%, rgba(2,2,8,0.35) 52%, transparent 75%)' }}
-    >
-      <button
-        onClick={onExit}
-        data-game-ui
-        aria-label="Close the game and go back to the portfolio"
-        className="pointer-events-auto absolute right-4 top-4 md:right-8 md:top-8 flex items-center gap-2 rounded-full border border-white/20 bg-black/55 px-4 py-2.5 font-mono text-xs tracking-[0.2em] text-gray-200 backdrop-blur-sm hover:border-red-400/60 hover:text-white transition-colors"
-      >
-        <X size={16} /> CLOSE GAME {!s.touch && <Kbd>ESC</Kbd>}
-      </button>
-      <div className="max-w-2xl pointer-events-auto" data-game-ui>
-        <p className="font-mono text-[11px] md:text-xs tracking-[0.4em] text-cyan-300/80">RAHUL MATTA PRESENTS</p>
-        <h1 className="mt-2 text-5xl md:text-8xl font-extrabold tracking-tight text-white leading-none drop-shadow-[0_0_30px_rgba(139,92,246,0.6)]">PERIHELION</h1>
-        <p className="mt-1 font-mono text-sm md:text-base tracking-[0.5em] text-fuchsia-300/90">LAST LIGHT</p>
-        <p className="mt-4 max-w-xl text-sm md:text-base text-gray-300">{PREMISE}</p>
-        <p className="mt-2 max-w-xl text-xs md:text-sm text-gray-500">Three acts, three chases. Fly free with GTA V-style jet controls and run the thieves down through an asteroid field, a burning nebula and an old mining trench. They're always ahead of you: don't let them get away.</p>
-
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          {(Object.keys(DIFFICULTY) as Difficulty[]).map(d => (
-            <button
-              key={d}
-              onClick={() => game.setDifficulty(d)}
-              className={`rounded-lg border px-3.5 py-2 text-left transition-all ${s.difficulty === d ? 'border-cyan-300/70 bg-cyan-400/10 shadow-[0_0_20px_rgba(34,211,238,0.3)]' : 'border-white/10 bg-black/30 hover:border-white/30'}`}
-            >
-              <div className={`font-mono text-xs font-bold tracking-[0.2em] ${s.difficulty === d ? 'text-cyan-200' : 'text-gray-300'}`}>{DIFFICULTY[d].label.toUpperCase()}</div>
-              <div className="text-[10px] text-gray-500">{DIFFICULTY[d].blurb}</div>
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          <button
-            onClick={() => game.start(1)}
-            className="group relative rounded-full p-[1.5px] bg-gradient-to-r from-cyan-400 via-primary to-fuchsia-500 shadow-[0_0_35px_rgba(139,92,246,0.55)] hover:shadow-[0_0_55px_rgba(34,211,238,0.7)] transition-shadow"
-          >
-            <span className="flex items-center gap-3 rounded-full bg-[#07070d]/85 px-7 py-3.5 font-mono text-sm font-bold tracking-[0.3em] text-white">
-              <Rocket size={18} className="text-cyan-300" /> NEW CAMPAIGN {!s.touch && <Kbd>{s.pad ? 'A' : 'ENTER'}</Kbd>}
-            </span>
-          </button>
-          {s.checkpoint > 1 && (
-            <button onClick={() => game.continueCampaign()} className="flex items-center gap-2 rounded-full border border-white/20 bg-black/40 px-5 py-3.5 font-mono text-xs tracking-[0.2em] text-white hover:border-cyan-300/60">
-              CONTINUE · {ACTS[s.checkpoint - 1]?.title.split(' · ')[0]} <ArrowRight size={14} />
-            </button>
-          )}
-          <button onClick={() => setHangar(true)} className="flex items-center gap-2 rounded-full border border-white/15 bg-black/40 px-5 py-3.5 font-mono text-xs tracking-[0.2em] text-gray-200 hover:border-white/40">
-            HANGAR · {ship?.name.toUpperCase()}
-          </button>
-          <button onClick={onExit} className="font-mono text-xs tracking-[0.2em] text-gray-400 hover:text-white transition-colors px-2">BACK TO PORTFOLIO</button>
-          {best && <span className="flex items-center gap-1.5 font-mono text-xs text-yellow-300/90"><Trophy size={14} /> BEST {best.score.toLocaleString()} · RANK {best.rank}</span>}
-        </div>
-
-        <div className="mt-6 flex flex-wrap gap-x-4 gap-y-2 font-mono text-[11px] text-gray-400">
-          {s.touch ? (
-            <><span>Left thumb: fly</span><span>Right side: fire, missile, boost</span></>
-          ) : s.pad ? (
-            <><span className="flex items-center gap-1.5"><Gamepad2 size={13} /> Controller (GTA V jet layout)</span><span><Kbd>L-STICK</Kbd> pitch &amp; roll</span><span><Kbd>RT</Kbd> thrust</span><span><Kbd>LT</Kbd> brake</span><span><Kbd>LB/RB</Kbd> rudder</span><span><Kbd>A</Kbd> guns</span><span><Kbd>B</Kbd> missile</span><span><Kbd>X</Kbd> boost</span><span><Kbd>Y</Kbd> target</span><span><Kbd>R-STICK</Kbd> look</span></>
-          ) : (
-            <><span className="text-white/55">GTA V jet controls:</span><span><Kbd>W</Kbd> thrust</span><span><Kbd>S</Kbd> brake</span><span><Kbd>A</Kbd>/<Kbd>D</Kbd> rudder</span><span><Kbd>↑↓←→</Kbd>/numpad pitch &amp; roll</span><span><Kbd>MOUSE</Kbd> aim (<Kbd>-</Kbd>/<Kbd>=</Kbd> speed)</span><span><Kbd>CLICK</Kbd>/<Kbd>SPACE</Kbd> guns (hold)</span><span><Kbd>RIGHT-CLICK</Kbd>/<Kbd>E</Kbd> missile (lock first)</span><span><Kbd>SHIFT</Kbd> boost</span><span><Kbd>T</Kbd> target</span><span><Kbd>V</Kbd> camera</span><span><Kbd>I</Kbd> invert pitch ({s.invertPitch ? 'pull back to dive' : 'push forward to dive'})</span><span><Kbd>M</Kbd> map</span></>
-          )}
-        </div>
-        <p className="mt-4 font-mono text-[10px] tracking-wider text-white/35">Starfighters: {shipCredits().length ? `${shipCredits().join('; ')} (CC-BY 4.0, via Sketchfab) and ` : ''}Quaternius "Ultimate Spaceships" (CC0). Sound effects: Kenney (CC0). Everything else is generated in code.</p>
-      </div>
-    </motion.div>
-  );
-};
 
 // ---------------------------------------------------------------------------
 // Map (pauses the game)
@@ -310,6 +191,7 @@ const Failed = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
 
 const Victory = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => void }) => {
   const [copied, setCopied] = useState(false);
+  const [placed, setPlaced] = useState<{ id?: string } | null>(null);
   const r = s.result;
   const resumeUrl = PERSONAL_INFO.social.find(x => x.name === 'Resume')?.url;
   const share = async () => {
@@ -319,9 +201,9 @@ const Victory = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => v
   if (!r) return null;
   return (
     <motion.div key="victory" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ delay: 0.5 }} className="absolute inset-0 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[3px] pointer-events-auto" data-game-ui>
-      <motion.div initial={{ scale: 0.9, y: 30 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', damping: 18, stiffness: 200, delay: 0.6 }} className="relative w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#0a0a12]/90 p-6 md:p-8 shadow-[0_0_60px_rgba(139,92,246,0.35)]">
+      <motion.div initial={{ scale: 0.9, y: 30 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', damping: 18, stiffness: 200, delay: 0.6 }} className="relative w-full max-w-5xl max-h-[94vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#0a0a12]/90 p-5 md:p-8 shadow-[0_0_60px_rgba(139,92,246,0.35)]">
         <button onClick={onExit} aria-label="Close the game and go back to the portfolio" title="Back to portfolio (Esc)" className="absolute right-3 top-3 rounded-full border border-white/15 bg-black/40 p-2 text-gray-400 hover:border-white/40 hover:text-white transition-colors"><X size={18} /></button>
-        <div className="grid gap-6 md:grid-cols-[1fr_15rem]">
+        <div className="grid gap-6 lg:grid-cols-[1fr_24rem]">
           <div>
             <p className="font-mono text-xs tracking-[0.3em] text-cyan-300">THE KEY IS HOME · {DIFFICULTY[s.difficulty].label.toUpperCase()}</p>
             <h2 className="mt-1 text-3xl md:text-4xl font-bold text-white">Victory</h2>
@@ -340,18 +222,9 @@ const Victory = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => v
                 </div>
               ))}
             </div>
-            <p className="mt-5 text-sm text-gray-400">Built from scratch by Rahul Matta with Three.js: high-speed pursuits, a three-act story with voiced cutscenes, all running in your browser.</p>
+            <SubmitScore className="mt-5" result={{ score: r.score, difficulty: s.difficulty, rank: r.rank, time: r.time, kills: r.kills, accuracy: r.accuracy, ship: s.shipId }} token={game.runToken} onDone={(_, res) => setPlaced({ id: res.entry?.id })} />
           </div>
-          <div>
-            <div className="font-mono text-[10px] tracking-[0.3em] text-gray-500">TOP PILOTS</div>
-            <ol className="mt-2 space-y-1.5">
-              {s.board.map((e, i) => (
-                <li key={i} className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 font-mono text-xs ${i === s.boardPlace ? 'bg-cyan-400/15 border border-cyan-300/40 text-white' : 'text-gray-300'}`}>
-                  <span>{i + 1}. {e.rank} · {DIFFICULTY[e.difficulty]?.label ?? ''}</span><span>{e.score.toLocaleString()}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
+          <LeaderboardPanel difficulty={s.difficulty} highlightId={placed?.id} limit={10} key={placed?.id ?? 'board'} />
         </div>
         <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-3">
           <button onClick={() => game.start(1)} className={`${btn} md:col-span-2 border-cyan-400/50 text-cyan-200 hover:bg-cyan-400/10`}><RotateCcw size={15} /> Fly again</button>
@@ -369,15 +242,24 @@ const Victory = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => v
 // ---------------------------------------------------------------------------
 // Flight HUD
 // ---------------------------------------------------------------------------
+// Touch: a floating stick on the left (put your thumb anywhere there; the ring shows where it's
+// centred), and the buttons in an arc under the right thumb, like mobile shooters
 const TouchControls = ({ game }: { game: Game }) => {
   const stick = useRef<{ id: number; x: number; y: number } | null>(null);
   const [knob, setKnob] = useState<{ x: number; y: number; ox: number; oy: number } | null>(null);
-  const R = 60;
+  const R = 62;
   const release = () => { stick.current = null; game.setStick(0, 0); setKnob(null); };
+  const hold = (on: (v: boolean) => void, cls: string, label: string, size: string, pos: string) => (
+    <button
+      onPointerDown={e => { (e.target as HTMLElement).setPointerCapture(e.pointerId); on(true); }}
+      onPointerUp={() => on(false)} onPointerCancel={() => on(false)}
+      className={`absolute ${pos} ${size} rounded-full border-2 font-bold tracking-widest backdrop-blur-sm select-none touch-none ${cls}`}
+    >{label}</button>
+  );
   return (
     <>
       <div
-        className="absolute left-0 top-1/4 bottom-0 w-1/2 pointer-events-auto touch-none"
+        className="absolute left-0 top-[22%] bottom-0 w-[46%] pointer-events-auto touch-none"
         data-game-ui
         onPointerDown={e => { stick.current = { id: e.pointerId, x: e.clientX, y: e.clientY }; setKnob({ x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY }); (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
         onPointerMove={e => {
@@ -392,21 +274,20 @@ const TouchControls = ({ game }: { game: Game }) => {
         onPointerUp={release}
         onPointerCancel={release}
       />
-      {knob && (
+      {knob ? (
         <>
-          <div className="absolute rounded-full border border-white/25 pointer-events-none" style={{ left: knob.ox - R, top: knob.oy - R, width: R * 2, height: R * 2 }} />
-          <div className="absolute h-12 w-12 rounded-full bg-white/20 border border-white/40 pointer-events-none" style={{ left: knob.x - 24, top: knob.y - 24 }} />
+          <div className="absolute rounded-full border-2 border-white/30 bg-white/5 pointer-events-none" style={{ left: knob.ox - R, top: knob.oy - R, width: R * 2, height: R * 2 }} />
+          <div className="absolute h-14 w-14 rounded-full bg-cyan-200/25 border-2 border-cyan-100/60 pointer-events-none shadow-[0_0_18px_rgba(103,232,249,0.5)]" style={{ left: knob.x - 28, top: knob.y - 28 }} />
         </>
+      ) : (
+        <div className="absolute left-10 bottom-10 h-[124px] w-[124px] rounded-full border-2 border-dashed border-white/20 pointer-events-none flex items-center justify-center text-[9px] tracking-[0.25em] text-white/35">STEER</div>
       )}
-      <div className="absolute right-3 bottom-24 flex flex-col items-end gap-3 pointer-events-auto" data-game-ui>
-        <div className="flex gap-3">
-          <button onPointerDown={() => game.cycleTarget()} className="h-12 w-12 rounded-full border border-yellow-200/50 bg-yellow-300/10 text-yellow-100 text-[9px] tracking-widest active:bg-yellow-300/30">TGT</button>
-        </div>
-        <div className="flex gap-3 items-end">
-          <button onPointerDown={() => game.setBoost(true)} onPointerUp={() => game.setBoost(false)} onPointerCancel={() => game.setBoost(false)} onPointerLeave={() => game.setBoost(false)} className="h-14 w-14 rounded-full border border-cyan-300/50 bg-cyan-400/10 text-cyan-200 text-[9px] tracking-widest active:bg-cyan-400/30">BOOST</button>
-          <button onPointerDown={() => game.fireMissile()} className="h-14 w-14 rounded-full border border-orange-300/60 bg-orange-400/10 text-orange-200 text-[9px] tracking-widest active:bg-orange-400/30">MSL</button>
-          <button onPointerDown={() => game.setFire(true)} onPointerUp={() => game.setFire(false)} onPointerCancel={() => game.setFire(false)} onPointerLeave={() => game.setFire(false)} className="h-20 w-20 rounded-full border-2 border-red-300/60 bg-red-500/15 text-red-100 text-[10px] font-bold tracking-widest active:bg-red-500/35">FIRE</button>
-        </div>
+      <div className="absolute right-0 bottom-0 h-56 w-72 pointer-events-auto" data-game-ui>
+        {hold(v => game.setFire(v), 'border-red-300/70 bg-red-500/20 text-red-50 text-xs active:bg-red-500/45', 'FIRE', 'h-24 w-24', 'right-5 bottom-6')}
+        {hold(v => game.setBoost(v), 'border-cyan-300/60 bg-cyan-400/15 text-cyan-50 text-[10px] active:bg-cyan-400/40', 'BOOST', 'h-16 w-16', 'right-[132px] bottom-6')}
+        <button onPointerDown={() => game.fireMissile()} className="absolute right-[118px] bottom-[92px] h-16 w-16 rounded-full border-2 border-orange-300/70 bg-orange-400/15 text-orange-50 text-[10px] font-bold tracking-widest active:bg-orange-400/40 backdrop-blur-sm">MSL</button>
+        {hold(v => game.setBrake(v), 'border-white/40 bg-white/10 text-white text-[10px] active:bg-white/30', 'BRAKE', 'h-14 w-14', 'right-[196px] bottom-[84px]')}
+        <button onPointerDown={() => game.cycleTarget()} className="absolute right-8 bottom-[138px] h-12 w-12 rounded-full border-2 border-yellow-200/50 bg-yellow-300/10 text-yellow-50 text-[9px] font-bold tracking-widest active:bg-yellow-300/35 backdrop-blur-sm">TGT</button>
       </div>
     </>
   );
@@ -422,9 +303,9 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
   const tone = { info: 'text-white', warn: 'text-red-400', good: 'text-cyan-300' } as const;
 
   return (
-    <motion.div key="flight" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }} className="absolute inset-0 font-mono select-none pointer-events-none">
+    <motion.div key="flight" initial={{ opacity: 0 }} animate={{ opacity: s.dying ? 0 : 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }} className="absolute inset-0 font-mono select-none pointer-events-none">
       {/* Objective */}
-      <div className={`absolute top-3 left-3 md:top-5 md:left-5 ${s.touch ? 'max-w-[34vw]' : 'max-w-[62vw] sm:max-w-sm'}`}>
+      <div className={s.touch ? 'absolute top-2 left-1/2 -translate-x-1/2 w-[min(40vw,360px)]' : 'absolute top-3 left-3 md:top-5 md:left-5 max-w-[62vw] sm:max-w-sm'}>
         <div className="text-[10px] tracking-[0.3em] text-cyan-300/80">{s.actTitle} <span className="text-white/40">· {s.location.toUpperCase()}</span></div>
         {o && (
           <div className="mt-1.5 rounded-lg border border-white/10 bg-black/45 px-3 py-2 backdrop-blur-sm">
@@ -433,6 +314,18 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
               <div className="mt-1 flex gap-3 text-[11px]">
                 {o.count && <span className="text-yellow-200/90">{o.count}</span>}
                 {o.timer !== undefined && <span className={o.timer < 30 ? 'text-red-300 animate-pulse' : 'text-orange-200'}>T-{Math.floor(o.timer / 60)}:{String(o.timer % 60).padStart(2, '0')}</span>}
+              </div>
+            )}
+            {o.bars && (
+              <div className="mt-2 space-y-1.5">
+                {o.bars.map(b => (
+                  <div key={b.label}>
+                    <div className="flex justify-between text-[9px] tracking-[0.2em] text-white/70"><span>{b.label}{b.sub && <span className="text-white/35"> · {b.sub.toUpperCase()}</span>}</span><span>{b.value ? `${b.value}%` : 'DOWN'}</span></div>
+                    <div className="mt-0.5 h-1.5 -skew-x-12 overflow-hidden border border-white/15 bg-black/50">
+                      <div className="h-full transition-[width] duration-200" style={{ width: `${b.value}%`, background: 'linear-gradient(90deg,#fb923c,#f43f5e)' }} />
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
             {o.bar && !s.touch && (
@@ -491,6 +384,44 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
           <div className="mt-0.5 flex justify-between text-[8px] tracking-[0.2em] text-white/35"><span>CLOSE</span><span>BOOST</span><span>LOST</span></div>
         </div>
       )}
+
+      {/* The race: your place, rings, distance to the gate; the countdown */}
+      {s.race && (
+        <div className={`absolute left-1/2 -translate-x-1/2 text-center ${s.touch ? 'top-[88px]' : 'top-[86px] md:top-[100px]'}`}>
+          <div className="flex items-end justify-center gap-4">
+            <div className={`text-4xl md:text-5xl font-black italic ${s.race.place === 1 ? 'text-emerald-300' : 'text-rose-300'} drop-shadow-[0_0_18px_rgba(0,0,0,0.8)]`}>{s.race.place === 1 ? '1ST' : '2ND'}</div>
+            <div className="pb-1 text-left text-[10px] tracking-[0.25em] text-white/70">
+              <div>RING <span className="text-white text-sm font-bold">{Math.min(s.race.ring + 1, s.race.rings)}</span>/{s.race.rings}</div>
+              <div>GATE <span className="text-white">{s.race.toGate.toLocaleString()} m</span></div>
+              <div>{s.race.place === 1 ? 'LEAD' : 'BEHIND'} <span className="text-white">{s.race.gap} m</span></div>
+            </div>
+          </div>
+          {s.race.burst && <div className="mt-1 text-xs font-bold tracking-[0.4em] text-cyan-200 animate-pulse">RING BOOST</div>}
+        </div>
+      )}
+      <AnimatePresence>
+        {s.race && s.race.countdown !== null && s.race.countdown <= 3 && (
+          <motion.div key={`cd${s.race.countdown}`} initial={{ opacity: 0, scale: 2.2 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={{ duration: 0.35 }} className="absolute inset-0 flex items-center justify-center">
+            <div className="text-[9rem] md:text-[13rem] font-black italic text-white drop-shadow-[0_0_50px_rgba(103,232,249,0.8)]">{s.race.countdown === 0 ? 'GO' : s.race.countdown}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Training: what to press now (the game slows down until you do) */}
+      <AnimatePresence>
+        {s.tutorial && (
+          <motion.div key={`tut${s.tutorial.step}`} initial={{ opacity: 0, y: 16, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.3 }} className={`absolute left-1/2 -translate-x-1/2 ${s.touch ? 'top-[34%]' : 'bottom-[26%]'} w-[min(92vw,560px)]`}>
+            <div className="rounded-2xl border border-cyan-300/40 bg-black/70 px-5 py-4 text-center backdrop-blur-md shadow-[0_0_40px_rgba(34,211,238,0.25)]">
+              <div className="text-[10px] tracking-[0.4em] text-cyan-300/90">TRAINING · {s.tutorial.step} / {s.tutorial.total}</div>
+              <div className="mt-2 text-lg md:text-xl font-bold text-white font-sans">{s.tutorial.title}</div>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">{s.tutorial.keys.map(k => <motion.span key={k} animate={{ scale: [1, 1.08, 1] }} transition={{ duration: 1.1, repeat: Infinity }}><KeyCap>{k}</KeyCap></motion.span>)}</div>
+              <div className="mt-3 text-xs text-gray-300 font-sans">{s.tutorial.hint}</div>
+              <div className="mt-2 text-[10px] tracking-[0.25em] text-white/40">THE GAME WAITS FOR YOU · {s.touch ? 'TAP SKIP TO SKIP TRAINING' : 'TAB SKIPS TRAINING'}</div>
+              {s.touch && <button onClick={() => game.skipTutorial()} className="mt-2 pointer-events-auto rounded-lg border border-white/20 px-3 py-1.5 text-[10px] tracking-[0.25em] text-white/70" data-game-ui>SKIP</button>}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Warnings */}
       <div className="absolute inset-x-0 top-[30%] flex flex-col items-center gap-2">
@@ -561,12 +492,10 @@ const Hud = ({ game, onExit }: { game: Game; onExit: () => void }) => {
         if (st.phase === 'cutscene') return; // the engine skips the cutscene
         if (st.phase === 'playing' || st.phase === 'paused') game.togglePause();
         else if (st.phase === 'map') game.toggleMap();
-        else if (st.phase === 'hangar') game.closeHangar();
-        else if (st.phase === 'title' && document.querySelector('[data-hangar-open]')) return;
+        else if (st.phase === 'hangar') return; // the hangar handles its own keys
+        else if (st.phase === 'title' && document.querySelector('[data-menu-sub], [data-hangar-open], [data-leaderboard-open]')) return;
+        else if (st.phase === 'victory' && document.querySelector('[data-leaderboard-open] :focus, input:focus')) return;
         else onExit();
-      } else if (e.key === 'Enter' && st.phase === 'title' && !st.arriving) {
-        gsfx.ui();
-        game.start(1);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -582,11 +511,11 @@ const Hud = ({ game, onExit }: { game: Game; onExit: () => void }) => {
   return (
     <div className="absolute inset-0 pointer-events-none">
       <AnimatePresence mode="wait">
-        {s.phase === 'title' && !s.arriving && <Title game={game} s={s} onExit={onExit} />}
+        {s.phase === 'title' && !s.arriving && <MainMenu game={game} s={s} onExit={onExit} Leaderboard={LeaderboardPanel as React.ComponentType<{ difficulty?: typeof s.difficulty }>} />}
         {(s.phase === 'playing' || s.phase === 'paused') && <Flight game={game} s={s} onExit={onExit} />}
         {s.phase === 'map' && <MapView game={game} s={s} />}
         {s.phase === 'cutscene' && <Cinema game={game} s={s} />}
-        {s.phase === 'hangar' && <Hangar game={game} s={s} onClose={() => game.closeHangar()} />}
+        {s.phase === 'hangar' && <HangarView game={game} s={s} />}
         {s.phase === 'failed' && <Failed game={game} s={s} onExit={onExit} />}
         {s.phase === 'victory' && <Victory game={game} s={s} onExit={onExit} />}
       </AnimatePresence>
@@ -603,6 +532,24 @@ const GameOverlay = () => {
   const popupRef = useRef<HTMLDivElement>(null);
   const [game, setGame] = useState<Game | null>(null);
   const [failed, setFailed] = useState(false);
+  // Phones: the game plays in landscape. In portrait, a "turn your phone" screen (and the game pauses).
+  const [portrait, setPortrait] = useState(false);
+  useEffect(() => {
+    const mq = matchMedia('(orientation: portrait) and (pointer: coarse)');
+    const f = () => setPortrait(mq.matches);
+    f();
+    mq.addEventListener('change', f);
+    return () => mq.removeEventListener('change', f);
+  }, []);
+  useEffect(() => { if (portrait && game && game.store.get().phase === 'playing') game.togglePause(); }, [portrait, game]);
+  // On Android, go fullscreen and lock to landscape on the first tap (iOS doesn't allow it: the screen above asks instead)
+  const locked = useRef(false);
+  const tryLandscape = () => {
+    if (locked.current || !matchMedia('(pointer: coarse)').matches) return;
+    locked.current = true;
+    const el = document.documentElement as HTMLElement & { requestFullscreen?: () => Promise<void> };
+    el.requestFullscreen?.().then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => { /* not supported */ });
+  };
 
   useEffect(() => {
     let instance: Game | null = null;
@@ -650,10 +597,19 @@ const GameOverlay = () => {
       id="perihelion-root"
       className={`fixed inset-0 z-[70] bg-black overflow-hidden ${active ? '' : 'pointer-events-none'}`}
       onContextMenu={e => e.preventDefault()}
+      onPointerDown={tryLandscape}
     >
       <div ref={hostRef} className="absolute inset-0" />
       <div ref={popupRef} className="absolute inset-0 pointer-events-none overflow-hidden" />
       {game && active && <Hud game={game} onExit={close} />}
+      {active && portrait && (
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/92 p-8 text-center">
+          <motion.div animate={{ rotate: [0, -90, -90, 0] }} transition={{ duration: 2.6, repeat: Infinity, times: [0, 0.3, 0.75, 1] }}><Smartphone size={64} className="text-cyan-300" /></motion.div>
+          <p className="mt-6 text-xl font-bold text-white">Turn your phone sideways</p>
+          <p className="mt-2 text-sm text-gray-400">PERIHELION plays in landscape.</p>
+          <button onClick={close} className="mt-8 rounded-xl border border-white/20 px-5 py-2.5 font-mono text-xs tracking-widest text-white/80">BACK TO PORTFOLIO</button>
+        </div>
+      )}
       {failed && (
         <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
           <p className="font-mono text-sm text-gray-300">This device couldn't start the 3D engine (WebGL 2 is required).</p>

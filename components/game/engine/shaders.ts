@@ -297,17 +297,24 @@ varying vec3 vN;
 varying vec3 vV;
 uniform float uTime;
 uniform float uPower;
+uniform float uBoost; // 0 cruising .. 1 afterburner
 uniform vec3 uCore;
 uniform vec3 uEdge;
 void main(){
-  float t = vUv.y;
-  float body = pow(clamp(1.0 - t, 0.0, 1.0), 1.6);
-  float flicker = 0.82 + 0.18 * sin(uTime * 53.0 + t * 26.0) * sin(uTime * 31.0 + vUv.x * 12.0);
-  // Shock diamonds
-  float diamonds = 0.75 + 0.25 * sin(t * 30.0 - uTime * 24.0);
-  float facing = pow(abs(dot(normalize(vN), normalize(vV))), 1.3);
-  vec3 col = mix(uEdge, uCore, body * facing);
-  gl_FragColor = vec4(col * body * flicker * diamonds * (0.35 + 0.65 * facing) * uPower, 1.0);
+  float t = vUv.y; // 0 at the nozzle, 1 at the tip
+  float body = pow(clamp(1.0 - t, 0.0, 1.0), mix(1.7, 1.05, uBoost));
+  // Turbulence rolling down the plume
+  float a = vUv.x * 6.2832;
+  float n = 0.55 * sin(uTime * 47.0 - t * 23.0 + a * 3.0) + 0.45 * sin(uTime * 29.0 - t * 37.0 + a * 5.0);
+  float flicker = 0.8 + 0.2 * n;
+  // Shock diamonds: faint when cruising, bright bands on afterburner
+  float d = pow(0.5 + 0.5 * sin(t * mix(24.0, 36.0, uBoost) - uTime * mix(16.0, 34.0, uBoost)), 2.0);
+  float diamonds = mix(0.88, 0.5, uBoost) + mix(0.12, 0.6, uBoost) * d * (1.0 - t);
+  float facing = pow(abs(dot(normalize(vN), normalize(vV))), 1.2);
+  // On afterburner the throat burns white-hot
+  vec3 hot = mix(uCore, vec3(dot(uCore, vec3(0.33))) * vec3(1.0, 0.97, 0.92), uBoost * 0.55 * (1.0 - t));
+  vec3 col = mix(uEdge, hot, clamp(body * facing * 1.25, 0.0, 1.0));
+  gl_FragColor = vec4(col * body * flicker * diamonds * (0.3 + 0.7 * facing) * uPower, 1.0);
 }`;
 
 // ---------------------------------------------------------------------------
