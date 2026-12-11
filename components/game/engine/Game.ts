@@ -535,7 +535,7 @@ export class Game {
     this.disposables.push(this.shieldMesh.geometry, this.shieldMat);
 
     // ---- World ----
-    this.station = buildStation(assets, props?.iss);
+    this.station = buildStation(assets);
     this.station.group.position.copy(STATION_POS);
     this.scene.add(this.station.group);
     this.disposables.push(this.station);
@@ -1037,9 +1037,7 @@ export class Game {
     if (playing) { this.collideBolts(); this.updateStory(dt); }
     this.ships = this.ships.filter(s => s.alive || (this.removeShip(s), false));
 
-    this.station.ring.rotation.y += dt * 0.05;
-    this.station.dish.rotation.y += dt * 0.1;
-    this.station.beacons.forEach((b, i) => { b.material.opacity = 0.35 + 0.65 * Math.max(0, Math.sin(this.time * 2.4 + i * 1.7)); });
+    this.station.update(dt, this.time);
 
     this.particles.update(dt, 0);
     this.shockwaves.update(dt, 0);
@@ -1661,9 +1659,11 @@ export class Game {
       }
     }
     // Station
-    const ds = p.pos.distanceTo(STATION_POS);
-    if (ds < (this.props ? 55 : 70) || (!this.props && Math.abs(p.pos.y - 20) < 14 && Math.abs(Math.hypot(p.pos.x, p.pos.z) - 100) < 12)) {
-      hit(this.v1.copy(p.pos).sub(STATION_POS).normalize(), 25);
+    const sl = this.station.group.worldToLocal(this.v2.copy(p.pos)), pr = this.playerTemplate.radius * 0.5;
+    for (const c of this.station.colliders) {
+      if (sl.distanceToSquared(c.center) > (c.radius + pr) ** 2) continue;
+      hit(this.v1.copy(sl).sub(c.center).normalize().transformDirection(this.station.group.matrixWorld), 25);
+      break;
     }
     // Rocks
     if (p.pos.distanceTo(BELT_C) < BELT_R + BELT_T + 80) {
