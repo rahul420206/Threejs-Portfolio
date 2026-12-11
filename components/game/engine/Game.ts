@@ -99,7 +99,7 @@ const sfx = (name: string, ...args: unknown[]): boolean => {
   (f as (...a: unknown[]) => unknown)(...args);
   return true;
 };
-const CLOSEST = 95; // you can close to about this far behind the target (close enough to see his ship); any closer and he guns it
+const CLOSEST = 200; // you can close to about this far behind the target; any closer and he guns it (you never end up on top of him)
 const ESCAPE_DIST = 1500; // the target is lost if you stay this far back...
 const ESCAPE_TIME = 7; // ...for this long
 
@@ -184,6 +184,7 @@ interface Ship {
   baseColor: THREE.Color;
   floor: number; // hp can't drop below this (scripted villain phases)
   prevSpeed: number; // for the exhaust's surge when accelerating
+  mineCd?: number;
   aggroCd: number; // can't start another attack on the player until this runs out
   tailT: number; // how long it's been sitting on the player's tail
   ribbons: { trail: Ribbon; local: THREE.Vector3 }[];
@@ -384,6 +385,13 @@ export class Game {
   private showroom: Showroom | null = null;
   private prevPos = new THREE.Vector3();
   private wasBoosting = false;
+  private lockHold = false; // holding the missile lock button
+  private rightHeld = false;
+  private rsSpeed = 0; // your speed along the route
+  private lockWarnUntil = 0;
+  private flareCd = 0;
+  private flareT = 0;
+  private lastS = 0;
   private avoidC = new THREE.Vector3();
   private steerAcc = 0; // mouse movement since the training last looked (for the steer step)
   private ta = new THREE.Vector3(); private tb = new THREE.Vector3(); private tc = new THREE.Vector3(); private td = new THREE.Vector3(); private te = new THREE.Vector3();
@@ -492,7 +500,7 @@ export class Game {
       hull: 100, shield: 100, heat: 0, overheated: false, boost: 100, speed: 0, throttle: 0.55, missiles: 6, maxMissiles: 6, flares: 3, maxFlares: 3,
       lock: 'none', incoming: false, jammed: false, repairing: false, warning: null, target: null, score: 0, kills: 0, skills: [], totalSkills: 0,
       difficulty: this.difficulty, checkpoint, map: null, failReason: '', result: null, board: loadBoard(), boardPlace: -1, damageTick: 0,
-      cutscene: null, location: LOCATION_INFO.relay.name, route: null, hangarPrompt: false, shipId: 'striker', padlock: false, mouseAim: false, chase: null, tutorial: null, race: null, dying: false,
+      cutscene: null, location: LOCATION_INFO.relay.name, route: null, hangarPrompt: false, shipId: 'striker', padlock: false, mouseAim: false, chase: null, tutorial: null, race: null, dying: false, lockWarn: false, lockHold: false, falling: false,
       invertPitch: this.invertPitch, mouseSens: this.mouseSens,
     });
 
@@ -798,7 +806,14 @@ export class Game {
   setFire(on: boolean) { this.input.firing = on; }
   setBoost(on: boolean) { this.input.boost = on; }
   setBrake(on: boolean) { this.input.touchBrake = on; }
-  fireMissile() { this.launchPlayerMissile(); }
+  fireMissile() { this.setLock(true); }
+  /** Hold to lock a missile on (it fires itself when the lock completes); let go to cancel */
+  setLock(on: boolean) {
+    if (on && this.phase === 'playing' && this.player.missiles <= 0) { this.launchPlayerMissile(); return; }
+    this.lockHold = on;
+    if (on && this.tutorial) this.tutorial.missiles++;
+    if (!on) this.player.lockT = 0;
+  }
   cycleTarget() { this.pickTarget(true); }
   setMouseSens(v: number) {
     this.mouseSens = clamp(Math.round(v), 1, 10);
@@ -871,12 +886,13 @@ export class Game {
     this.lockChangedAt = performance.now();
     this.aim.locked = locked;
     this.mouseAim.yaw = this.mouseAim.pitch = 0;
-    if (!locked && this.phase === 'playing') this.togglePause();
+    if (!locked && this.phase === 'playing' && this.player.alive) this.togglePause(); // (not while you're being shot down)
     this.store.set({ mouseAim: locked });
   };
 
   private onPointerMove = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse' || !this.aim.locked || this.phase !== 'playing') return;
+    // (works before the mouse is captured too, so you can steer straight away)
+    if (e.pointerType !== 'mouse' || this.phase !== 'playing' || (e.target as HTMLElement)?.closest?.('[data-game-ui]')) return;
     const k = MOUSE_RAD_PER_PX * Math.pow(1.25, this.mouseSens - 5) * (this.onTarget ? 0.55 : 1);
     const m = this.mouseAim;
     m.yaw = clamp(m.yaw + e.movementX * k, -0.35, 0.35); // + = right
@@ -888,21 +904,28 @@ export class Game {
     if ((e.target as HTMLElement)?.closest?.('[data-game-ui]')) return;
     if (!this.aim.locked) this.requestAim();
     if (e.button === 0) this.input.firing = true;
-    if (e.button === 2) this.launchPlayerMissile();
+    if (e.button === 2) { this.rightHeld = true; this.setLock(true); }
     if (e.button === 1) this.pickTarget(true);
   };
-  private onPointerUp = (e: PointerEvent) => { if (e.pointerType === 'mouse' && e.button === 0) this.input.firing = false; };
+  private onPointerUp = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button === 0) this.input.firing = false;
+    if (e.button === 2) { this.rightHeld = false; this.setLock(false); }
+  };
   private onContextMenu = (e: Event) => { if (this.phase === 'playing') e.preventDefault(); };
   private onKeyDown = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement)?.closest?.('input, textarea, [contenteditable="true"]')) return;
     const k = e.key.toLowerCase();
+    // A key press counts as a click: capture the mouse for aiming without needing to click the game
+    if (this.phase === 'playing' && !this.aim.locked && !['escape', 'p', 'm', 'tab'].includes(k)) this.requestAim();
+    if (this.tutorial && this.phase === 'playing' && !e.repeat) this.tutorialKey(k);
     if (this.phase === 'playing' || this.phase === 'map') {
       if ([' ', 'tab', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
     }
     if (!e.repeat) {
       if (this.phase === 'playing') {
-        if (k === 'e') this.launchPlayerMissile();
+        if (k === 'e') this.setLock(true);
         if (k === 't') this.pickTarget(true);
+        if (k === 'f' || k === 'q') this.deployFlares();
         if (k === 'v') this.camView = (this.camView + 1) % 3;
         if (k === 'i') this.toggleInvert();
         if (k === '-' || k === '=' || k === '+') this.setMouseSens(this.mouseSens + (k === '-' ? -1 : 1));
@@ -919,6 +942,7 @@ export class Game {
     const k = e.key.toLowerCase();
     this.input.keys.delete(k);
     if (k === 'shift') this.input.boost = false;
+    if (k === 'e') this.setLock(false);
   };
   private onBlur = () => {
     this.input.keys.clear();
@@ -1004,7 +1028,8 @@ export class Game {
     const fps = this.fpsFrames / this.fpsAcc;
     this.fpsAcc = 0; this.fpsFrames = 0;
     let next = this.resScale;
-    if (fps < 48 && this.resScale > 0.55) { next = Math.max(0.55, this.resScale * 0.85); this.goodChecks = 0; }
+    if (this.phase === 'cutscene') return; // (never blur a cutscene)
+    if (fps < 45 && this.resScale > 0.85) { next = Math.max(0.85, this.resScale * 0.93); this.goodChecks = 0; }
     else if (fps > 57 && this.resScale < 1) { if (++this.goodChecks >= 4) { next = Math.min(1, this.resScale / 0.9); this.goodChecks = 0; } }
     else this.goodChecks = 0;
     if (next !== this.resScale) { this.resScale = next; this.resize(); }
@@ -1032,6 +1057,7 @@ export class Game {
     this.updateMines(dt);
     this.updateFlares(dt);
     this.updateCrystals(dt);
+    this.updateTraffic(dt);
     this.updateWrecks(dt);
     this.updatePortal(dt, playing);
     if (this.race) this.updateRace(dt, playing);
@@ -1118,6 +1144,9 @@ export class Game {
 
     // Shields don't recharge on their own: blue crystals top them up (see updateCrystals)
     p.invuln = Math.max(0, p.invuln - dt);
+    this.flareCd = Math.max(0, this.flareCd - dt);
+    if (p.flares < 3) { this.flareT += dt; if (this.flareT > 20) { this.flareT = 0; p.flares++; } }
+    if (this.time < this.lockWarnUntil && this.time > this.incomingBeep) { this.incomingBeep = this.time + 0.18; gsfx.lock(); }
     this.shieldMat.uniforms.uHit.value = Math.max(0, this.shieldMat.uniforms.uHit.value - dt * 2.5);
     this.shieldMat.uniforms.uTime.value = this.time;
     this.shieldMesh.visible = this.shieldMat.uniforms.uHit.value > 0.01;
@@ -1345,6 +1374,8 @@ export class Game {
       if (Math.abs(ds) < 0.5) break;
     }
     R.path.frame(R.s, R.f);
+    this.rsSpeed += ((R.s - this.lastS) / Math.max(dt, 1e-3) - this.rsSpeed) * (1 - Math.exp(-dt * 6));
+    this.lastS = R.s;
     this.layoutField(false);
     // Loose rocks drifting near the route ahead: shoot them or fly round them
     while (R.nextObs < R.s + 1500) {
@@ -1460,7 +1491,6 @@ export class Game {
     const p = this.player;
     if (this.phase !== 'playing' || !p.alive || p.missileCd > 0) return;
     if (this.race) { p.missileCd = 0.6; this.banner('WEAPONS OFFLINE', 'The gate\u2019s field fries them. Just fly!', 'warn', 1.4); return; }
-    if (this.tutorial) this.tutorial.missiles++;
     if (p.missiles <= 0) { gsfx.ui(); this.banner('NO MISSILES', 'Fly through orange crystals to reload', 'warn', 1.6); return; }
     p.missiles--;
     p.missileCd = 0.45;
@@ -1468,7 +1498,8 @@ export class Game {
     const dir = this.v2.set(0, 0, 1).applyQuaternion(p.quat);
     this.spawnMissile(this.v1.set(rnd(-1, 1), -1.2, 2).applyQuaternion(p.quat).add(p.pos), dir.multiplyScalar(p.speed + 60), locked, 'ally');
     gsfx.missile();
-    if (locked) p.lockT = 0.35; // re-lock for the next one
+    p.lockT = 0; // hold again for the next one
+    void locked;
   }
 
   private updateLock(dt: number) {
@@ -1489,11 +1520,15 @@ export class Game {
     const lead = this.leadPoint(t, this.v3);
     const leadAng = fwd.angleTo(lead.sub(p.pos));
     this.onTarget = this.isHostile(t) && leadAng < THREE.MathUtils.degToRad(2.5) && d < 1200;
+    // Missiles lock like the EMP in NFS Hot Pursuit: hold the lock (E / right mouse / B / MSL) with
+    // him in your sights and the lock builds; lose him and it drops; when it completes, it fires
     const before = p.lockT;
-    if (this.isHostile(t) && d < 1300 && ang < THREE.MathUtils.degToRad(12)) p.lockT = Math.min(1, p.lockT + dt / 1.2);
-    else p.lockT = Math.max(0, p.lockT - dt * 1.2);
-    if (p.lockT > 0 && p.lockT < 1) { this.lockBeep -= dt; if (this.lockBeep <= 0) { this.lockBeep = 0.32 - p.lockT * 0.2; gsfx.ui(); } }
-    if (before < 1 && p.lockT >= 1) gsfx.lock();
+    const inSights = this.isHostile(t) && d < 1300 && ang < THREE.MathUtils.degToRad(10);
+    if (this.lockHold && inSights && p.missiles > 0 && !this.race) p.lockT = Math.min(1, p.lockT + dt / 1.4);
+    else if (this.lockHold && p.lockT > 0) { p.lockT = 0; gsfx.ui(); }
+    else p.lockT = 0;
+    if (p.lockT > 0 && p.lockT < 1) { this.lockBeep -= dt; if (this.lockBeep <= 0) { this.lockBeep = 0.3 - p.lockT * 0.2; gsfx.ui(); } }
+    if (before < 1 && p.lockT >= 1) { gsfx.lock(); this.launchPlayerMissile(); }
   }
 
   // Pick whatever is closest to the nose (or cycle to the next one)
@@ -1599,7 +1634,6 @@ export class Game {
     this.trauma = 0.8;
     this.flashFx = 0.25;
     this.slowUntil = this.realTime + 1.5;
-    this.releaseAim();
     this.input.firing = false;
     this.store.set({ dying: true });
     sfx('shipBreakup') || gsfx.explosion(4);
@@ -1691,18 +1725,21 @@ export class Game {
 
   // Smoke, fire and charred paint, growing with damage. Shared by everyone, player included.
   private shipDamageFx(pos: THREE.Vector3, quat: THREE.Quaternion, hardpoints: THREE.Vector3[], dmg: number, dt: number, state: { smokeT: number }, mat: THREE.MeshStandardMaterial, base: THREE.Color, flash: number) {
-    mat.color.copy(base).multiplyScalar(1 - 0.5 * clamp(dmg, 0, 1));
-    mat.emissive.setRGB(3 * flash, 1.4 * flash, 0.5 * flash);
+    // Damage you can see: the paint scorches darker, smoke pours from more and more places, then fire
+    // and sparks; a damaged hull also glows faintly red-hot
+    const dm = clamp(dmg, 0, 1);
+    mat.color.copy(base).multiplyScalar(1 - 0.7 * dm);
+    mat.emissive.setRGB(3 * flash + 0.25 * dm * dm, 1.4 * flash + 0.04 * dm * dm, 0.5 * flash);
     (mat.userData.paint as (() => void) | undefined)?.(); // detailed models: pass it on to every material
-    if (dmg < 0.35) return;
+    if (dmg < 0.2) return;
     state.smokeT -= dt;
     if (state.smokeT > 0) return;
-    state.smokeT = dmg > 0.7 ? 0.025 : 0.06;
-    const hp = hardpoints[Math.floor(Math.random() * Math.min(hardpoints.length, dmg > 0.7 ? 6 : 3))];
+    state.smokeT = dmg > 0.7 ? 0.018 : dmg > 0.45 ? 0.035 : 0.07;
+    const hp = hardpoints[Math.floor(Math.random() * Math.min(hardpoints.length, 2 + Math.round(dmg * 8)))];
     const at = this.v4.copy(hp).applyQuaternion(quat).add(pos);
-    this.particles.emit(at.x, at.y, at.z, rnd(-2, 2), rnd(-1, 3), rnd(-2, 2), SMOKE[Math.floor(Math.random() * 3)], 1 + dmg * 1.4, 1.2, 0.6, 1.6);
-    if (dmg > 0.6) this.particles.emit(at.x, at.y, at.z, rnd(-3, 3), rnd(-3, 3), rnd(-3, 3), FIRE[Math.floor(Math.random() * 3)], 1.2 + dmg, 0.35, 1.5, 1, true);
-    if (dmg > 0.75 && Math.random() < 0.12) this.particles.burst(at, 5, 18, SPARKS, 0.35, 0.3, { drag: 1 });
+    this.particles.emit(at.x, at.y, at.z, rnd(-2, 2), rnd(-1, 3), rnd(-2, 2), SMOKE[Math.floor(Math.random() * 3)], 1.6 + dmg * 2.6, 1.6, 0.6, 2);
+    if (dmg > 0.45) this.particles.emit(at.x, at.y, at.z, rnd(-3, 3), rnd(-3, 3), rnd(-3, 3), FIRE[Math.floor(Math.random() * 3)], 1.4 + dmg * 1.6, 0.4, 1.5, 1, true);
+    if (dmg > 0.6 && Math.random() < 0.18) this.particles.burst(at, 6, 22, SPARKS, 0.4, 0.35, { drag: 1 });
   }
 
   // ===========================================================================
@@ -2003,8 +2040,9 @@ export class Game {
         for (let i = 0; i < (isTarget ? 2 : 1); i++) this.turretShot(s.pos, this.playerTarget(), s.spec.dmg * 0.8, isTarget ? 0.045 : 0.065, 0);
         gsfx.enemyShot();
       }
-      s.missileCd -= dt;
-      if (isTarget && (s.kind === 'voss' || this.flags.mines) && s.missileCd <= 0) { s.missileCd = rnd(5, 7); this.dropMine(s); }
+      s.mineCd = (s.mineCd ?? rnd(5, 7)) - dt;
+      if (isTarget && (s.kind === 'voss' || this.flags.mines) && s.mineCd <= 0) { s.mineCd = rnd(5, 7); this.dropMine(s); }
+      if (isTarget && !this.tutorial && (this.flags.t ?? 0) > 20) this.enemyMissile(s, dt);
     }
     this.shipDamageFx(s.pos, s.quat, s.hardpoints, 1 - s.hp / s.maxHp, dt, s, s.inst.mat, s.baseColor, s.hitFlash);
     for (const r of s.ribbons) r.trail.update(this.v4.copy(r.local).applyQuaternion(s.quat).add(s.pos), this.camera.position, 0.8);
@@ -2114,15 +2152,16 @@ export class Game {
     const obj = this.protoMissile.clone();
     obj.position.copy(pos);
     this.scene.add(obj);
-    this.missiles.push({ obj, pos: obj.position, vel: vel.clone(), target, life: team === 'ally' ? 4 : 7, team, decoyed: false });
+    this.missiles.push({ obj, pos: obj.position, vel: vel.clone(), target, life: team === 'ally' ? 4 : 9, team, decoyed: false });
   }
 
   private updateMissiles(dt: number) {
     for (const m of this.missiles) {
       m.life -= dt;
       // Yours are much faster than anything out here, so a locked missile always catches its target
-      const speed = m.team === 'ally' ? Math.max(460, this.player.speed + 240) : 175;
-      const turn = m.team === 'ally' ? 6 : 2.0;
+      // Theirs are faster than you but turn wider: a well-timed flare beats them
+      const speed = m.team === 'ally' ? Math.max(460, this.player.speed + 240) : m.decoyed ? 260 : this.player.speed + 105;
+      const turn = m.team === 'ally' ? 6 : m.decoyed ? 5 : 2.4;
       const fwd = this.v1.copy(m.vel).normalize();
       if (m.target && m.target.alive) {
         // Lead the target: head for where it will be when the missile gets there
@@ -2137,14 +2176,16 @@ export class Game {
       m.vel.copy(fwd).multiplyScalar(Math.min(speed, m.vel.length() + (m.team === 'ally' ? 700 : 300) * dt));
       m.pos.addScaledVector(m.vel, dt);
       m.obj.lookAt(this.v2.copy(m.pos).add(m.vel));
-      this.particles.emit(m.pos.x, m.pos.y, m.pos.z, rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), [7, 3.5, 1.2], 1.6, 0.3, 1, 0.6, true);
-      this.particles.emit(m.pos.x, m.pos.y, m.pos.z, rnd(-1.5, 1.5), rnd(-1.5, 1.5), rnd(-1.5, 1.5), [0.45, 0.45, 0.55], 2.2, 1.0, 1, 2.2);
+      // Rocket plume and a long smoke trail (theirs burn red)
+      const flame: RGB = m.team === 'ally' ? [7, 3.5, 1.2] : [8, 1.6, 0.9];
+      this.particles.emit(m.pos.x, m.pos.y, m.pos.z, rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), flame, 2.2, 0.25, 1, 0.6, true);
+      for (let k = 0; k < 2; k++) { const back = this.v2.copy(m.vel).multiplyScalar(-dt * k * 0.5).add(m.pos); this.particles.emit(back.x, back.y, back.z, rnd(-1.2, 1.2), rnd(-1.2, 1.2), rnd(-1.2, 1.2), [0.5, 0.5, 0.58], 2.6, 1.6, 1, 2.6); }
       // Hits
       if (m.team === 'ally') {
         for (const t of this.hostiles()) {
           if (t.pos.distanceTo(m.pos) < t.radius + 5) { this.hitTarget(t, MISSILE_DMG, m.pos, true); this.hitMark = 1; m.life = 0; break; }
         }
-      } else if (this.player.alive && m.pos.distanceTo(this.player.pos) < 6) {
+      } else if (!m.decoyed && this.player.alive && m.pos.distanceTo(this.player.pos) < 9) {
         this.damagePlayer(24, m.pos);
         this.explode(m.pos, 1.2, 'fire');
         m.life = 0;
@@ -3128,7 +3169,7 @@ export class Game {
       { id: 'steer', title: touch ? 'Drag the left stick to steer' : pad ? 'Steer with the left stick' : 'Move the mouse to steer', keys: touch ? ['LEFT STICK'] : pad ? ['L-STICK'] : ['MOUSE', '↑ ↓ ← →'], hint: 'Up climbs, down dives, left and right turn.' },
       { id: 'fire', title: touch ? 'Hold FIRE to shoot' : pad ? 'Hold A to fire' : 'Hold the left mouse button or SPACE to fire', keys: touch ? ['FIRE'] : pad ? ['A'] : ['CLICK', 'SPACE'], hint: 'Put the crosshair on him. Hold to keep firing.' },
       { id: 'boost', title: touch ? 'Hold BOOST' : pad ? 'Hold X to boost' : 'Hold SHIFT to boost', keys: touch ? ['BOOST'] : pad ? ['X'] : ['SHIFT'], hint: 'Boost drains fast. Yellow crystals refill it.' },
-      { id: 'missile', title: touch ? 'Hold him in the crosshair until it locks, then tap MISSILE' : pad ? 'Hold him in the crosshair until it locks, then press B' : 'Hold him in the crosshair until it locks, then press E or right-click', keys: touch ? ['MISSILE'] : pad ? ['B'] : ['E', 'RIGHT-CLICK'], hint: 'A locked missile never misses. Orange crystals reload them.' },
+      { id: 'missile', title: touch ? 'Hold MSL with him in your sights' : pad ? 'Hold B with him in your sights' : 'Hold E (or right-click) with him in your sights', keys: touch ? ['MSL'] : pad ? ['B'] : ['E', 'RIGHT-CLICK'], hint: 'Two bars close in on him; when they meet, the missile fires itself and never misses. F pops flares against his missiles.' },
     ];
     return touch ? all.filter(x => x.id !== 'thrust') : all; // (on touch the throttle is automatic)
   }
@@ -3162,17 +3203,17 @@ export class Game {
     const k = this.input.keys, p = this.player;
     let done = false;
     switch (st.id) {
-      case 'thrust': tu.thrustT += k.has('w') || this.input.padThrottle > 0.5 ? rdt : 0; done = tu.thrustT > 0.45; break;
+      case 'thrust': tu.thrustT += k.has('w') || k.has('arrowup') || this.input.padThrottle > 0.5 ? rdt : 0; done = tu.thrustT > 0.2; break;
       case 'steer': {
         const arrows = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', '4', '5', '6', '8'].some(x => k.has(x));
         tu.acc += this.steerAcc + (Math.abs(this.input.stickX) + Math.abs(this.input.stickY) + (arrows ? 1 : 0)) * rdt * 1.6;
         this.steerAcc = 0;
-        done = tu.acc > 1.1;
+        done = tu.acc > 0.5;
         break;
       }
-      case 'fire': done = this.shots - tu.shots >= 8; break;
-      case 'boost': tu.boostT += p.boosting ? rdt : 0; done = tu.boostT > 0.45; break;
-      case 'missile': done = tu.missiles > 0 || tu.t > 30; break;
+      case 'fire': done = this.shots - tu.shots >= 3; break;
+      case 'boost': tu.boostT += p.boosting ? rdt : 0; done = tu.boostT > 0.2; break;
+      case 'missile': done = tu.missiles > 0 || tu.t > 15; break;
     }
     if (!done) return;
     tu.step++;
@@ -3191,6 +3232,26 @@ export class Game {
   }
 
   skipTutorial() { if (this.tutorial) this.endTutorial(false); }
+
+  /** Move the training on (its Next button) */
+  nextTutorial() {
+    const tu = this.tutorial;
+    if (!tu) return;
+    tu.step++; tu.t = 0; tu.acc = 0; tu.shots = this.shots;
+    gsfx.pickup();
+    if (tu.step >= this.tutorialSteps().length) this.endTutorial(true); else this.showTutorial();
+  }
+
+  // Pressing the key the training shows moves it on straight away
+  private tutorialKey(k: string) {
+    const id = this.tutorialSteps()[this.tutorial!.step]?.id;
+    const hit = (id === 'thrust' && (k === 'w' || k === 'arrowup')) || (id === 'steer' && ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd'].includes(k))
+      || (id === 'fire' && k === ' ') || (id === 'boost' && k === 'shift') || (id === 'missile' && k === 'e');
+    if (hit) window.setTimeout(() => { if (this.tutorial && this.tutorialSteps()[this.tutorial.step]?.id === id) this.nextTutorial(); }, 350);
+  }
+
+  /** Capture the mouse for aiming (call from a click, e.g. the Launch button) */
+  captureMouse() { this.requestAim(); }
 
   /** Show the training again next time (from the settings) */
   resetTutorial() { try { localStorage.removeItem(TUTORIAL_KEY); } catch { /* storage unavailable */ } }
@@ -3215,7 +3276,8 @@ export class Game {
       const l = this.spawnShip(def.kind, 'enemy', pos, this.ta.copy(p.pos).sub(pos).normalize(), 'engage');
       l.hp = l.maxHp = Math.round(def.hp * this.diff.hp);
       l.spec = { ...l.spec, name: `${def.name} · ${def.title.toUpperCase()}`, score: 2000 };
-      l.lt = { name: def.name, mode: 'ahead', t: -4 * i, side, burst: 0, burstT: 1 + i, off: 650 + i * 70, x: side * 120, y: 25 + i * 30, exposed: 0 };
+      l.lt = { name: def.name, mode: 'ahead', t: -4 * i, side, burst: 0, burstT: 1.5 + i, off: 650 + i * 70, x: side * 120, y: 25 + i * 30, exposed: 0 };
+      l.missileCd = 8 + i * 6;
       l.speed = 170;
       this.hunt.lts.push(l);
       this.flashes.spawn(pos, 90, [3, 2, 6], 0.5);
@@ -3227,59 +3289,30 @@ export class Game {
     this.target = this.hunt.lts[0];
   }
 
-  // Lieutenants fly the route through the asteroid field with you (the villain's plan: the rocks slow
-  // you down while they pick you off). Most of the time they're out in front, weaving and firing back
-  // over their shoulders. Every so often one drops back onto your tail and opens fire, and the radio
-  // tells you to brake: slow down and he overshoots, right into your sights, slowed and exposed for a
-  // moment. Don't, and he stays there shooting until he boosts past on his own. Only one at a time.
+  // Lieutenants are always out in front of you on the route through the asteroids, faster than you
+  // cruise. Get close and they pull away (you can never catch them, so they never end up above or
+  // below you); fall behind and they ease off a little. They fight with tail guns, bursts fired
+  // backwards that you can see coming and dodge, and now and then a missile (flares, F, beat it).
   private updateLieutenant(s: Ship, dt: number) {
     const L = s.lt!, p = this.player, R = this.route;
     if (!R) return;
     L.t += dt;
-    L.exposed = Math.max(0, L.exposed - dt);
     const playing = this.phase === 'playing';
-    const braking = this.input.keys.has('s') || this.input.touchBrake || this.input.padBrake > 0.3 || p.speed < HANDLING.cruise * 0.8;
-    const otherBehind = this.hunt.lts.some(o => o !== s && o.alive && (o.lt!.mode === 'behind' || o.lt!.mode === 'dropBack'));
-    let want = 0, rate = 1.1;
-    switch (L.mode) {
-      case 'ahead':
-        // Out in front, among the rocks
-        want = (L.side < 0 ? 240 : 330) + 40 * Math.sin(L.t * 0.4 + L.side);
-        if (playing && L.t > 9 && !otherBehind && L.exposed <= 0 && Math.random() < dt * 0.25) { L.mode = 'dropBack'; L.t = 0; }
-        break;
-      case 'dropBack':
-        // Eases off and lets you fly past him, then slots in behind
-        want = -150; rate = 0.9;
-        if (L.off < -60) {
-          L.mode = 'behind'; L.t = 0;
-          if (this.time > (this.barkAt.tail ?? -99)) { this.barkAt.tail = this.time + 14; this.sayPick('ltTail'); }
-          this.banner(`${L.name} IS ON YOUR TAIL`, this.touch ? 'Hold BRAKE to let him overshoot' : 'Brake (S) to let him overshoot, then shoot him', 'warn', 2.6);
-        }
-        break;
-      case 'behind':
-        // On your tail and shooting. Brake and he can't slow down in time
-        want = -140;
-        if (playing && ((braking && L.t > 0.6) || L.t > 9)) {
-          L.mode = 'overshoot'; L.t = 0;
-          if (braking) { L.exposed = 4; if (this.time > (this.barkAt.passed ?? -99)) { this.barkAt.passed = this.time + 10; this.sayPick('ltPassed'); } }
-        }
-        break;
-      case 'overshoot':
-        // Shoots past you on afterburner and ends up just ahead, in your sights
-        want = 140; rate = 2.2;
-        if (L.off > 110) { L.mode = 'ahead'; L.t = 0; }
-        break;
-    }
-    L.off += (want - L.off) * (1 - Math.exp(-dt * rate));
+    // How fast you're actually making progress along the route
+    const mine = this.rsSpeed;
+    const minGap = L.side < 0 ? 200 : 260;
+    let v = 178; // faster than your cruise, slower than full throttle: hold W to close in
+    if (L.off < minGap) v = Math.max(v, mine + (minGap - L.off) * 1.6); // too close: he pulls away
+    else if (L.off > 520) v = Math.min(v, mine - 10); // far ahead: he waits for you
+    L.off += (v - mine) * dt;
+    L.off = Math.max(L.off, minGap * 0.7);
     const along = R.s + L.off;
-    // Weave about the route (tighter and slower while exposed, so you can line him up)
-    const amp = L.exposed > 0 ? 0.35 : 1;
-    // ...and stay with you if you stray off the lane: they follow your offset from the route
+    // Weave about the lane (and follow you if you stray off it)
     const fp = R.path.frame(R.s, this.chaseFrame);
     const rel = this.tb.copy(p.pos).sub(fp.pos);
     const px = rel.dot(fp.right), py = rel.dot(fp.up);
-    const wx = px * 0.85 + L.side * 55 + amp * (45 * Math.sin(L.t * 0.55 + L.side * 2) + 14 * Math.sin(L.t * 1.7));
-    const wy = py * 0.85 + 18 * L.side + amp * 26 * Math.sin(L.t * 0.47 + 1);
+    const wx = px * 0.85 + L.side * 55 + 45 * Math.sin(L.t * 0.55 + L.side * 2) + 14 * Math.sin(L.t * 1.7);
+    const wy = py * 0.85 + 18 * L.side + 26 * Math.sin(L.t * 0.47 + 1);
     L.x += (wx - L.x) * (1 - Math.exp(-dt * 1.5));
     L.y += (wy - L.y) * (1 - Math.exp(-dt * 1.5));
     const prev = this.ta.copy(s.pos);
@@ -3292,29 +3325,65 @@ export class Game {
     const roll = clamp(f.bank + lateral * 0.007, -0.9, 0.9);
     this.m1.lookAt(this.tb.copy(f.tan).addScaledVector(f.right, lateral * 0.0025).addScaledVector(f.up, vertical * 0.0025).normalize(), this.ZERO, this.tc.copy(f.up).multiplyScalar(Math.cos(roll)).addScaledVector(f.right, Math.sin(roll)));
     s.quat.setFromRotationMatrix(this.m1);
-    this.shipEngines(s, dt, clamp(s.speed / 220, 0.3, 1), L.mode === 'overshoot' ? 1 : L.exposed > 0 ? 0 : s.speed > 235 ? 0.6 : 0);
+    this.shipEngines(s, dt, clamp(s.speed / 220, 0.4, 1), v > 240 ? 1 : 0);
     if (playing) {
+      const d = s.pos.distanceTo(p.pos);
       s.fireCd -= dt;
       L.burstT -= dt;
-      const d = s.pos.distanceTo(p.pos);
-      if (L.mode === 'behind' && L.t > 0.8) {
-        // Bursts into your back
-        if (L.burst <= 0 && L.burstT <= 0) L.burst = 4 + Math.floor(Math.random() * 3);
+      // Tail guns: a burst every couple of seconds, aimed back at you (dodge them)
+      if (d < 1100) {
+        if (L.burst <= 0 && L.burstT <= 0) L.burst = 3 + Math.floor(Math.random() * 3);
         if (L.burst > 0 && s.fireCd <= 0) {
-          s.fireCd = 0.12;
+          s.fireCd = 0.13;
           L.burst--;
-          this.shipShot(s, this.aimDir(s, this.playerTarget(), this.td));
-          if (L.burst === 0) L.burstT = rnd(0.9, 1.5) / this.diff.fire;
+          const tail = this.td.set(0, 0, -this.lib[s.kind].length * 0.5).applyQuaternion(s.quat).add(s.pos);
+          this.turretShot(tail, this.playerTarget(), s.spec.dmg * 0.9, 0.02, 0);
+          this.flashes.spawn(tail, 6, [5, 2.2, 1], 0.08);
+          sfx('enemyBlaster', d) || gsfx.enemyShot();
+          if (L.burst === 0) L.burstT = rnd(1.4, 2.4) / this.diff.fire;
         }
-      } else if (L.mode === 'ahead' && L.exposed <= 0 && s.fireCd <= 0 && d < 900) {
-        // Snap shots back over his shoulder
-        s.fireCd = rnd(1.6, 2.6) / this.diff.fire;
-        this.turretShot(s.pos, this.playerTarget(), s.spec.dmg * 0.8, 0.05, 0);
-        gsfx.enemyShot();
       }
+      this.enemyMissile(s, dt);
     }
     this.shipDamageFx(s.pos, s.quat, s.hardpoints, 1 - s.hp / s.maxHp, dt, s, s.inst.mat, s.baseColor, s.hitFlash);
     for (const r of s.ribbons) r.trail.update(this.v4.copy(r.local).applyQuaternion(s.quat).add(s.pos), this.camera.position, 0.8);
+  }
+
+  // Enemy missiles: a lock warning first (a rising tone and "MISSILE LOCK"), then the missile comes
+  // at you from behind his ship. Pop flares (F) before it arrives and it chases them instead.
+  private enemyMissile(s: Ship, dt: number) {
+    s.missileCd -= dt;
+    const p = this.player;
+    if (!s.obj.visible || s.pos.distanceTo(p.pos) > 1400) { s.missileCd = Math.max(s.missileCd, 3); return; }
+    if (s.missileCd > 1.8) return;
+    if (s.missileCd > 0) { this.lockWarnUntil = this.time + 0.2; return; }
+    s.missileCd = rnd(15, 22) / this.diff.fire;
+    if (s.pos.distanceTo(p.pos) > 1400 || !p.alive) return;
+    const tail = this.td.set(0, 0, -this.lib[s.kind].length * 0.6).applyQuaternion(s.quat).add(s.pos);
+    const dir = this.tc.copy(p.pos).sub(tail).normalize();
+    this.spawnMissile(tail, dir.multiplyScalar(90).add(s.vel), this.playerTarget(), 'enemy');
+    sfx('missileLaunch') || gsfx.missile();
+    this.banner('MISSILE INCOMING', this.touch ? 'Tap FLARES!' : 'Press F for flares!', 'warn', 1.8);
+  }
+
+  /** Pop flares: enemy missiles chasing you go for them instead and burst short of you */
+  deployFlares() {
+    const p = this.player;
+    if (this.phase !== 'playing' || !p.alive || this.flareCd > 0) return;
+    if (p.flares <= 0) { gsfx.ui(); this.banner('NO FLARES', 'They come back over time', 'warn', 1.2); return; }
+    p.flares--;
+    this.flareCd = 0.8;
+    this.spawnFlares(p.pos, p.vel, 'ally');
+    sfx('flare') || gsfx.charge();
+    for (const m of this.missiles) {
+      if (m.team !== 'enemy' || m.decoyed) continue;
+      const d = m.pos.distanceTo(p.pos);
+      if (d < 25) continue; // too late
+      m.decoyed = true;
+      const f = this.flares[this.flares.length - 1 - Math.floor(Math.random() * 3)];
+      m.target = f ? ({ pos: f.pos, alive: true, radius: 3 } as unknown as Target) : null;
+      m.life = Math.min(m.life, 0.4 + d / 500);
+    }
   }
 
   private lieutenantDown(s: Ship) {
@@ -3357,6 +3426,41 @@ export class Game {
   // ===========================================================================
   // Wreckage
   // ===========================================================================
+  // On the title screen, relay fighters sweep past now and then, so the menu's backdrop is alive
+  private traffic: { s: Ship; t: number; from: THREE.Vector3; to: THREE.Vector3 }[] = [];
+  private trafficT = 2;
+  private updateTraffic(dt: number) {
+    if (this.phase === 'title') {
+      this.trafficT -= dt;
+      if (this.trafficT <= 0 && this.traffic.length < 3) {
+        this.trafficT = rnd(4, 8);
+        const c = this.camera.position;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const right = this.ta.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+        const fwd = this.tb.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+        const depth = rnd(140, 320);
+        const from = c.clone().addScaledVector(fwd, depth).addScaledVector(right, -side * 520).add(this.tc.set(0, rnd(-40, 60), 0));
+        const to = c.clone().addScaledVector(fwd, depth * rnd(0.7, 1.3)).addScaledVector(right, side * 520).add(this.tc.set(0, rnd(-40, 60), 0));
+        const n = Math.random() < 0.5 ? 2 : 1;
+        for (let i = 0; i < n; i++) {
+          const off = this.td.set(rnd(-30, 30), rnd(-12, 12), i * 40);
+          const s = this.spawnShip('wingman', 'ally', from.clone().add(off), to.clone().sub(from).normalize(), 'scripted');
+          this.traffic.push({ s, t: -i * 0.35, from: from.clone().add(off), to: to.clone().add(off) });
+        }
+      }
+    }
+    for (const tr of this.traffic) {
+      tr.t += dt;
+      const k = Math.max(0, tr.t) / 5;
+      tr.s.pos.lerpVectors(tr.from, tr.to, k);
+      this.m1.lookAt(this.ta.copy(tr.to).sub(tr.from).normalize(), this.ZERO, this.UP);
+      tr.s.quat.setFromRotationMatrix(this.m1).multiply(this.q1.setFromAxisAngle(this.tb.set(0, 0, 1), Math.sin(tr.t * 1.3) * 0.3));
+      this.shipEngines(tr.s, dt, 1, 0.5);
+      if (k >= 1 || this.phase !== 'title') tr.s.alive = false;
+    }
+    this.traffic = this.traffic.filter(tr => tr.s.alive);
+  }
+
   private updateWrecks(dt: number) {
     for (let i = this.wrecks.length - 1; i >= 0; i--) {
       const w = this.wrecks[i];
@@ -3957,17 +4061,17 @@ export class Game {
       this.camQ.slerp(this.q1.setFromRotationMatrix(this.m1), 1 - Math.exp(-dt * 4.5));
       // Up and behind, looking down onto the ship (GTA's plane camera), so you see its back and
       // wings, not just its exhaust; it sits a little below the middle of the screen
-      const dist = [1.75, 2.4, 3.3][this.camView] * len + 7 + Math.max(0, p.speed - HANDLING.cruise) * 0.03;
-      const height = len * [0.62, 0.72, 0.85][this.camView] + 2.5;
+      const dist = [1.9, 2.5, 3.3][this.camView] * len + 8 + Math.max(0, p.speed - HANDLING.cruise) * 0.03;
+      const height = len * [0.98, 1.1, 1.3][this.camView] + 3; // high enough to see the whole top of the ship, like GTA's car camera
       const back = this.v4.set(0, height, -dist);
       const lx = this.input.lookX, ly = this.input.lookY;
       if (lx || ly) back.applyAxisAngle(this.v2.set(1, 0, 0), ly * 0.9).applyAxisAngle(this.v2.set(0, 1, 0), -lx * Math.PI * 0.9);
       back.applyQuaternion(this.camQ).add(p.pos);
-      const look = this.v1.set(0, len * 0.08, 44 + len).applyQuaternion(this.camQ).add(p.pos);
+      const look = this.v1.set(0, -len * 0.05, 46 + len * 1.4).applyQuaternion(this.camQ).add(p.pos);
       this.camPos.lerp(back, 1 - Math.exp(-dt * 14));
       this.camLook.lerp(look, 1 - Math.exp(-dt * 16));
       this.camUp.copy(this.v3.set(0, 1, 0).applyQuaternion(this.camQ));
-      fov = 54 + (p.boosting ? 9 : 0) + Math.max(0, p.speed - HANDLING.cruise) * 0.02;
+      fov = 50 + (p.boosting ? 8 : 0) + Math.max(0, p.speed - HANDLING.cruise) * 0.02;
     }
     this.trauma = Math.max(0, this.trauma - dt * 1.4);
     // Shake: smooth, layered sine noise. Random jumps every frame read as the game stuttering.
@@ -4047,7 +4151,8 @@ export class Game {
       hull: Math.round(Math.max(0, (p.hull / p.maxHull) * 100)), shield: Math.round(Math.max(0, p.shield)), heat: Math.round(p.heat), overheated: p.overheated,
       boost: Math.round(p.energy * 100), speed: Math.round(p.speed), throttle: Math.round(p.throttle * 20) / 20, missiles: p.missiles, flares: p.flares,
       lock: p.lockT >= 1 ? 'locked' : p.lockT > 0.05 ? 'locking' : 'none', incoming, jammed: this.jamT > 0, repairing: p.repairing, warning, target,
-      score: this.score, kills: this.kills, objective: this.objective(), pad: this.pad, padlock: this.padlock,
+      score: this.score, kills: this.kills, objective: this.objective(), pad: this.pad, padlock: this.padlock, lockWarn: this.time < this.lockWarnUntil, lockHold: this.lockHold,
+      falling: this.hunt.phase === 'lieutenants' && this.hunt.lts.some(l => l.alive && l.lt!.off > 500),
       race: this.raceSnapshot(),
       chase: this.route && this.quarryShown() && this.hunt.phase !== 'lieutenants' && !this.actDone ? { range: clamp((this.route.dist - 150) / (ESCAPE_DIST - 150), 0, 1), danger: clamp(this.route.farT / ESCAPE_TIME, 0, 1) } : null,
     });
@@ -4169,9 +4274,10 @@ export class Game {
         const pt = proj(s.pos);
         const d = s.pos.distanceTo(p.pos);
         if (onScreen(pt)) {
-          const sz = clamp(900 / d, 6, 26);
-          c.strokeStyle = s.team === 'ally' ? 'rgba(134,239,172,0.8)' : s.kind === 'voss' ? 'rgba(244,114,182,0.95)' : 'rgba(248,113,113,0.8)';
-          c.strokeRect(pt.x - sz, pt.y - sz, sz * 2, sz * 2);
+          // A small marker floating above the ship (a box round it hides the ship's design)
+          const up = clamp(1400 / d, 14, 60);
+          c.fillStyle = s.team === 'ally' ? 'rgba(134,239,172,0.85)' : 'rgba(248,113,113,0.85)';
+          c.beginPath(); c.moveTo(pt.x, pt.y - up + 6); c.lineTo(pt.x - 5, pt.y - up - 2); c.lineTo(pt.x + 5, pt.y - up - 2); c.closePath(); c.fill();
         } else if (s.team === 'enemy' && d < 900) drawArrow(pt, 'rgba(248,113,113,0.5)');
       }
       for (const t of this.torpedoes) {
@@ -4186,22 +4292,28 @@ export class Game {
       const d = t.pos.distanceTo(p.pos);
       if (onScreen(pt)) {
         const sz = clamp(1100 / d, 12, 40);
+        const up = clamp(1600 / d, 18, 70);
         const col = p.lockT >= 1 ? '#f87171' : '#fde68a';
         c.strokeStyle = col;
+        c.fillStyle = col;
         c.lineWidth = 2;
-        const L = sz * 0.5;
-        for (const [ax, ay] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-          c.beginPath(); c.moveTo(pt.x + ax * sz, pt.y + ay * (sz - L)); c.lineTo(pt.x + ax * sz, pt.y + ay * sz); c.lineTo(pt.x + ax * (sz - L), pt.y + ay * sz); c.stroke();
-        }
+        // Marker above him: a chevron, his distance and his health
+        c.beginPath(); c.moveTo(pt.x, pt.y - up + 8); c.lineTo(pt.x - 7, pt.y - up - 3); c.lineTo(pt.x + 7, pt.y - up - 3); c.closePath(); c.fill();
+        c.fillText(`${Math.round(d)} m`, pt.x, pt.y - up - 10);
         if ('maxHp' in t) {
           const f = clamp((t as Ship).hp / (t as Ship).maxHp, 0, 1);
-          c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(pt.x - sz, pt.y + sz + 5, sz * 2, 4);
-          c.fillStyle = f > 0.5 ? '#86efac' : f > 0.25 ? '#fbbf24' : '#f87171'; c.fillRect(pt.x - sz, pt.y + sz + 5, sz * 2 * f, 4);
+          c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(pt.x - 22, pt.y - up - 30, 44, 4);
+          c.fillStyle = f > 0.5 ? '#86efac' : f > 0.25 ? '#fbbf24' : '#f87171'; c.fillRect(pt.x - 22, pt.y - up - 30, 44 * f, 4);
         }
-        c.fillStyle = col;
-        c.fillText(`${Math.round(d)} m`, pt.x, pt.y - sz - 7);
-        if (p.lockT > 0 && p.lockT < 1) { c.beginPath(); c.arc(pt.x, pt.y, sz + 8, -Math.PI / 2, -Math.PI / 2 + p.lockT * Math.PI * 2); c.stroke(); }
-        if (p.lockT >= 1) { c.save(); c.translate(pt.x, pt.y); c.rotate(this.time * 2); c.strokeRect(-sz - 6, -sz - 6, (sz + 6) * 2, (sz + 6) * 2); c.restore(); }
+        // Lock (like the EMP in NFS Hot Pursuit): while you hold the lock, two bars close in on him
+        if (this.lockHold) {
+          const gap = sz + 14 + (1 - p.lockT) * 70;
+          c.lineWidth = 3;
+          c.strokeStyle = p.lockT >= 1 ? '#f87171' : p.lockT > 0 ? '#fde68a' : 'rgba(253,230,138,0.4)';
+          for (const sx of [-1, 1]) { c.beginPath(); c.moveTo(pt.x + sx * gap, pt.y - sz); c.lineTo(pt.x + sx * gap, pt.y + sz); c.stroke(); }
+          c.fillStyle = c.strokeStyle;
+          c.fillText(p.lockT > 0 ? `LOCKING ${Math.round(p.lockT * 100)}%` : 'AIM AT HIM', pt.x, pt.y + sz + 18);
+        }
         c.lineWidth = 1.5;
         // Lead pip: shoot here
         if (this.isHostile(t)) {
@@ -4226,10 +4338,16 @@ export class Game {
       const pt = proj(m.pos);
       const d = Math.round(m.pos.distanceTo(p.pos));
       if (onScreen(pt)) {
-        c.strokeStyle = '#facc15';
-        c.save(); c.translate(pt.x, pt.y); c.rotate(Math.PI / 4); c.strokeRect(-7, -7, 14, 14); c.restore();
-        c.fillStyle = '#facc15';
-        c.fillText(`${m.label} ${d} m`, pt.x, pt.y + 22);
+        if (m.label === 'WORMHOLE' || m.label.startsWith('RING') || m.label === 'GATE') {
+          c.strokeStyle = '#facc15';
+          c.save(); c.translate(pt.x, pt.y); c.rotate(Math.PI / 4); c.strokeRect(-7, -7, 14, 14); c.restore();
+          c.fillStyle = '#facc15';
+          c.fillText(`${m.label} ${d} m`, pt.x, pt.y + 22);
+        } else if (m.pos !== this.target?.pos) {
+          const up = clamp(1600 / d, 18, 70);
+          c.fillStyle = '#facc15';
+          c.fillText(m.label, pt.x, pt.y - up - 10);
+        }
       } else drawArrow(pt, '#facc15', `${m.label} ${d} m`);
     }
 
@@ -4461,7 +4579,9 @@ export class Game {
       this.input.padBrake = pad.buttons[6]?.value ?? 0;
       if (b[0] !== !!this.padPrev[0]) this.input.firing = !!b[0]; // A: guns
       if (b[2] !== !!this.padPrev[2]) this.input.boost = !!b[2]; // X: boost
-      if (down(1)) this.launchPlayerMissile(); // B
+      if (down(1)) this.setLock(true); // B (hold to lock)
+      if (down(13)) this.deployFlares(); // D-pad down
+      if (this.lockHold && !pad.buttons[1]?.pressed && !this.input.keys.has('e') && !this.rightHeld) this.setLock(false);
       if (down(3)) this.pickTarget(true); // Y
       if (down(15)) this.camView = (this.camView + 1) % 3; // d-pad right: camera distance
       if (down(9)) this.togglePause();

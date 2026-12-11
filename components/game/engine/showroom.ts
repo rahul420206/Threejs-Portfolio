@@ -21,6 +21,7 @@ export class Showroom {
   private dragV = 0;
   private dragging = false;
   private size = 14; // length of the ship on show, for framing
+  private rest = 3;
   private dust: THREE.Points;
   private disposables: { dispose(): void }[] = [];
   private ringMat: THREE.MeshBasicMaterial;
@@ -146,6 +147,10 @@ export class Showroom {
     this.scene.add(holder);
     this.shown = { inst, t, holder, mode: dir ? 'in' : 'idle', time: 0, dir: dir || 1 };
     this.size = t.length;
+    // How far the hull reaches below its centre, turned however the turntable turns it
+    const box = new THREE.Box3().setFromObject(inst.group);
+    const r = Math.max(Math.abs(box.min.y), (box.max.x - box.min.x) * 0.12, (box.max.z - box.min.z) * 0.05);
+    this.rest = r + t.length * 0.06 + 0.08 * t.length * 0.62; // + the plate's thickness
     this.frameScale();
   }
 
@@ -192,7 +197,7 @@ export class Showroom {
     if (s) {
       s.time += dt;
       const h = s.holder;
-      const rest = L * 0.17; // hover height above the plate
+      const rest = this.rest; // hover just above the plate (from the ship's own height, so it never sinks in)
       if (s.mode === 'in') {
         // Flies in from the side, nose first, braking hard, then turns onto the platform
         const k = Math.min(1, s.time / 1.15);

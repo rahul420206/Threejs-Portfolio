@@ -67,7 +67,10 @@ export interface Snapshot {
   tutorial: { step: number; total: number; title: string; keys: string[]; hint: string } | null;
   // Act IV's race: your place, rings, distance to the gate, and the start countdown
   race: { place: 1 | 2; ring: number; rings: number; toGate: number; gap: number; countdown: number | null; burst: boolean } | null;
-  dying: boolean; // shot down: the wreck is breaking up (before the failure screen)
+  dying: boolean;
+  lockWarn: boolean; // an enemy is locking a missile on you
+  lockHold: boolean; // you're holding the missile lock
+  falling: boolean; // the lieutenants are pulling away // shot down: the wreck is breaking up (before the failure screen)
 }
 
 export class Store<T extends object> {

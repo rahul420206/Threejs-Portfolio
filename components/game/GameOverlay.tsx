@@ -285,7 +285,8 @@ const TouchControls = ({ game }: { game: Game }) => {
       <div className="absolute right-0 bottom-0 h-56 w-72 pointer-events-auto" data-game-ui>
         {hold(v => game.setFire(v), 'border-red-300/70 bg-red-500/20 text-red-50 text-xs active:bg-red-500/45', 'FIRE', 'h-24 w-24', 'right-5 bottom-6')}
         {hold(v => game.setBoost(v), 'border-cyan-300/60 bg-cyan-400/15 text-cyan-50 text-[10px] active:bg-cyan-400/40', 'BOOST', 'h-16 w-16', 'right-[132px] bottom-6')}
-        <button onPointerDown={() => game.fireMissile()} className="absolute right-[118px] bottom-[92px] h-16 w-16 rounded-full border-2 border-orange-300/70 bg-orange-400/15 text-orange-50 text-[10px] font-bold tracking-widest active:bg-orange-400/40 backdrop-blur-sm">MSL</button>
+        {hold(v => game.setLock(v), 'border-orange-300/70 bg-orange-400/15 text-orange-50 text-[10px] active:bg-orange-400/40', 'MSL', 'h-16 w-16', 'right-[118px] bottom-[92px]')}
+        <button onPointerDown={() => game.deployFlares()} className="absolute right-[190px] bottom-[150px] h-12 w-12 rounded-full border-2 border-amber-200/60 bg-amber-300/10 text-amber-50 text-[9px] font-bold tracking-widest active:bg-amber-300/35 backdrop-blur-sm">FLR</button>
         {hold(v => game.setBrake(v), 'border-white/40 bg-white/10 text-white text-[10px] active:bg-white/30', 'BRAKE', 'h-14 w-14', 'right-[196px] bottom-[84px]')}
         <button onPointerDown={() => game.cycleTarget()} className="absolute right-8 bottom-[138px] h-12 w-12 rounded-full border-2 border-yellow-200/50 bg-yellow-300/10 text-yellow-50 text-[9px] font-bold tracking-widest active:bg-yellow-300/35 backdrop-blur-sm">TGT</button>
       </div>
@@ -416,8 +417,11 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
               <div className="mt-2 text-lg md:text-xl font-bold text-white font-sans">{s.tutorial.title}</div>
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">{s.tutorial.keys.map(k => <motion.span key={k} animate={{ scale: [1, 1.08, 1] }} transition={{ duration: 1.1, repeat: Infinity }}><KeyCap>{k}</KeyCap></motion.span>)}</div>
               <div className="mt-3 text-xs text-gray-300 font-sans">{s.tutorial.hint}</div>
-              <div className="mt-2 text-[10px] tracking-[0.25em] text-white/40">THE GAME WAITS FOR YOU · {s.touch ? 'TAP SKIP TO SKIP TRAINING' : 'TAB SKIPS TRAINING'}</div>
-              {s.touch && <button onClick={() => game.skipTutorial()} className="mt-2 pointer-events-auto rounded-lg border border-white/20 px-3 py-1.5 text-[10px] tracking-[0.25em] text-white/70" data-game-ui>SKIP</button>}
+              <div className="mt-2 text-[10px] tracking-[0.25em] text-white/40">THE GAME SLOWS DOWN UNTIL YOU TRY IT{!s.touch && ' · TAB SKIPS TRAINING'}</div>
+              <div className="mt-3 flex justify-center gap-2 pointer-events-auto" data-game-ui>
+                <button onClick={() => game.nextTutorial()} className="rounded-lg border border-cyan-300/50 bg-cyan-400/10 px-4 py-1.5 text-[10px] tracking-[0.25em] text-cyan-100 hover:bg-cyan-400/20">NEXT ▸</button>
+                <button onClick={() => game.skipTutorial()} className="rounded-lg border border-white/20 px-4 py-1.5 text-[10px] tracking-[0.25em] text-white/70 hover:border-white/50">SKIP TRAINING</button>
+              </div>
             </div>
           </motion.div>
         )}
@@ -425,7 +429,9 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
 
       {/* Warnings */}
       <div className={`absolute inset-x-0 ${s.touch ? 'top-[31%] scale-90' : 'top-[30%]'} flex flex-col items-center gap-2`}>
-        {s.incoming && <div className="rounded border border-red-500/70 bg-red-600/20 px-3 py-1 text-sm font-bold tracking-[0.3em] text-red-300 animate-pulse">MISSILE INCOMING</div>}
+        {s.lockWarn && !s.incoming && <div className="rounded border border-amber-400/70 bg-amber-500/15 px-3 py-1 text-sm font-bold tracking-[0.3em] text-amber-200 animate-pulse">ENEMY MISSILE LOCK</div>}
+        {s.incoming && <div className="rounded border border-red-500/70 bg-red-600/25 px-4 py-1.5 text-sm md:text-base font-bold tracking-[0.3em] text-red-200 animate-pulse">MISSILE INCOMING · {s.touch ? 'TAP FLR' : s.pad ? 'D-PAD DOWN' : 'PRESS F'} FOR FLARES ({s.flares})</div>}
+        {s.falling && <div className="rounded border border-orange-400/60 bg-orange-500/15 px-3 py-1 text-xs font-bold tracking-[0.25em] text-orange-200 animate-pulse">FALLING BEHIND · THROTTLE UP AND BOOST</div>}
         {s.warning && <div className="rounded border border-orange-400/60 bg-orange-500/15 px-3 py-1 text-xs font-bold tracking-[0.25em] text-orange-200 animate-pulse">{s.warning}</div>}
         {s.jammed && <div className="text-xs tracking-[0.3em] text-red-300 animate-pulse">RADAR JAMMED</div>}
       </div>
@@ -440,10 +446,11 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
       <div className={`absolute ${s.touch ? 'top-14 right-3' : 'bottom-6 right-6'} flex flex-col items-end gap-1.5 text-[10px] tracking-[0.2em]`}>
         <div className="flex items-center gap-2 text-white/75">GUNS {!s.touch && (s.pad ? <Kbd>A</Kbd> : <><Kbd>CLICK</Kbd><Kbd>SPACE</Kbd></>)} <span className="text-white/40">HOLD</span></div>
         <div className="flex items-center gap-2 text-white/75">
-          <span className={s.lock === 'locked' ? 'text-red-300' : s.lock === 'locking' ? 'text-amber-200' : ''}>MISSILES{s.lock === 'locked' ? ' · LOCKED' : s.lock === 'locking' ? ' · LOCKING' : ''}</span>
-          {!s.touch && (s.pad ? <Kbd>B</Kbd> : <><Kbd>RIGHT-CLICK</Kbd><Kbd>E</Kbd></>)}
+          <span className={s.lock === 'locked' ? 'text-red-300' : s.lock === 'locking' ? 'text-amber-200' : ''}>MISSILES{s.lock === 'locking' ? ' · LOCKING' : ''}</span>
+          {!s.touch && (s.pad ? <Kbd>B</Kbd> : <><Kbd>E</Kbd><Kbd>RIGHT-CLICK</Kbd></>)} <span className="text-white/40">HOLD ON HIM</span>
           <div className="flex gap-1">{Array.from({ length: s.maxMissiles }, (_, i) => <span key={i} className={`h-3 w-2.5 -skew-x-12 border ${i < s.missiles ? 'bg-orange-400 border-orange-300 shadow-[0_0_8px_rgba(251,146,60,0.9)]' : 'border-white/20 bg-black/40'}`} />)}</div>
         </div>
+        <div className="flex items-center gap-2 text-white/75">FLARES {!s.touch && (s.pad ? <Kbd>D-PAD ↓</Kbd> : <Kbd>F</Kbd>)} <span className="flex gap-1">{[0, 1, 2].map(i => <span key={i} className={`h-2.5 w-2.5 rounded-full border ${i < s.flares ? 'bg-amber-300 border-amber-200 shadow-[0_0_8px_rgba(252,211,77,0.9)]' : 'border-white/20'}`} />)}</span></div>
         <div className="flex items-center gap-2 text-white/75">BOOST {!s.touch && (s.pad ? <Kbd>X</Kbd> : <Kbd>SHIFT</Kbd>)} <span className="tabular-nums text-yellow-200/90">{s.boost}%</span></div>
         {!s.touch && <div className="flex items-center gap-2 text-white/60"><Gauge size={12} /> {s.speed} m/s · THRUST {s.pad ? <Kbd>RT</Kbd> : <Kbd>W</Kbd>} BRAKE {s.pad ? <Kbd>LT</Kbd> : <Kbd>S</Kbd>}</div>}
         {!s.touch && !s.pad && <div className="text-white/45">TARGET <Kbd>T</Kbd> · CAMERA <Kbd>V</Kbd> · MAP <Kbd>M</Kbd> · MOUSE SPEED <Kbd>-</Kbd><Kbd>=</Kbd> {s.mouseSens}</div>}
@@ -529,6 +536,13 @@ const Hud = ({ game, onExit }: { game: Game; onExit: () => void }) => {
 const GameOverlay = () => {
   const { close, reveal, active } = useGame();
   const hostRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Take the keyboard as soon as the game opens (the portfolio's Play button kept it, so keys did nothing until you clicked)
+  useEffect(() => {
+    if (!active) return;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    rootRef.current?.focus({ preventScroll: true });
+  }, [active]);
   const popupRef = useRef<HTMLDivElement>(null);
   const [game, setGame] = useState<Game | null>(null);
   const [failed, setFailed] = useState(false);
@@ -595,7 +609,9 @@ const GameOverlay = () => {
       exit={{ opacity: 0, transition: { duration: 0.45 } }}
       transition={{ duration: 0.7, ease: 'easeOut' }}
       id="perihelion-root"
-      className={`fixed inset-0 z-[70] bg-black overflow-hidden ${active ? '' : 'pointer-events-none'}`}
+      ref={rootRef}
+      tabIndex={-1}
+      className={`fixed inset-0 z-[70] bg-black overflow-hidden outline-none ${active ? '' : 'pointer-events-none'}`}
       onContextMenu={e => e.preventDefault()}
       onPointerDown={tryLandscape}
     >

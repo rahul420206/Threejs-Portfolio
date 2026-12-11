@@ -43,14 +43,14 @@ const hdr = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, 
 
 export const SHIP_SPECS: Record<ShipKind, { file: string; tex: string; length: number; flame: THREE.Color; edge: THREE.Color; tint?: number }> = {
   player: { file: 'Striker', tex: 'Striker_Blue', length: 13, flame: hdr(1.3, 2.9, 5.2), edge: hdr(1.1, 0.3, 3) },
-  phantom: { file: 'Dispatcher', tex: 'Dispatcher_Purple', length: 26, flame: hdr(3.4, 1.2, 6), edge: hdr(1.6, 0.3, 3.4) },
-  wingman: { file: 'Challenger', tex: 'Challenger_Green', length: 14, flame: hdr(1.2, 4, 2), edge: hdr(0.3, 1.6, 0.8) },
-  raider: { file: 'Bob', tex: 'Bob_Orange', length: 18, flame: hdr(5, 2, 0.6), edge: hdr(2.4, 0.5, 0.1) },
-  fighter: { file: 'Insurgent', tex: 'Insurgent_Red', length: 20, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
-  heavy: { file: 'Spitfire', tex: 'Spitfire_Red', length: 22, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
-  bomber: { file: 'Omen', tex: 'Omen_Orange', length: 44, flame: hdr(5, 2.2, 0.6), edge: hdr(2.4, 0.6, 0.1) },
-  ace: { file: 'Zenith', tex: 'Zenith_Red', length: 23, flame: hdr(6, 0.8, 0.8), edge: hdr(3, 0.2, 0.4) },
-  voss: { file: 'Executioner', tex: 'Executioner_Blue', length: 34, flame: hdr(6, 0.6, 1.6), edge: hdr(3, 0.1, 1.2), tint: 0x4a4452 },
+  phantom: { file: 'Dispatcher', tex: 'Dispatcher_Purple', length: 50, flame: hdr(3.4, 1.2, 6), edge: hdr(1.6, 0.3, 3.4) },
+  wingman: { file: 'Challenger', tex: 'Challenger_Green', length: 15, flame: hdr(1.2, 4, 2), edge: hdr(0.3, 1.6, 0.8) },
+  raider: { file: 'Bob', tex: 'Bob_Orange', length: 34, flame: hdr(5, 2, 0.6), edge: hdr(2.4, 0.5, 0.1) },
+  fighter: { file: 'Insurgent', tex: 'Insurgent_Red', length: 38, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
+  heavy: { file: 'Spitfire', tex: 'Spitfire_Red', length: 40, flame: hdr(5, 1.4, 0.6), edge: hdr(2.6, 0.3, 0.2) },
+  bomber: { file: 'Omen', tex: 'Omen_Orange', length: 80, flame: hdr(5, 2.2, 0.6), edge: hdr(2.4, 0.6, 0.1) },
+  ace: { file: 'Zenith', tex: 'Zenith_Red', length: 42, flame: hdr(6, 0.8, 0.8), edge: hdr(3, 0.2, 0.4) },
+  voss: { file: 'Executioner', tex: 'Executioner_Blue', length: 60, flame: hdr(6, 0.6, 1.6), edge: hdr(3, 0.1, 1.2), tint: 0x4a4452 },
 };
 
 // What you can fly (pick in the hangar). Every number here changes how the ship flies:

@@ -41,7 +41,7 @@ export const MainMenu = ({ game, s, onExit, Leaderboard }: { game: Game; s: Snap
 
   const items: Item[] = useMemo(() => {
     const list: (Item | false)[] = [
-      !!checkpoint && { id: 'continue', label: 'Continue', detail: `Pick up from ${ACTS[checkpoint - 1].title.split(' · ')[1]?.toLowerCase().replace(/^\w/, c => c.toUpperCase()) ?? ''}, ${LOCATION_INFO[ACT_LOCATION[checkpoint - 1]].name}`, icon: <Play size={18} />, run: () => game.continueCampaign() },
+      !!checkpoint && { id: 'continue', label: 'Continue', detail: `Pick up from ${ACTS[checkpoint - 1].title.split(' · ')[1]?.toLowerCase().replace(/^\w/, c => c.toUpperCase()) ?? ''}, ${LOCATION_INFO[ACT_LOCATION[checkpoint - 1]].name}`, icon: <Play size={18} />, run: () => { game.captureMouse(); game.continueCampaign(); } },
       { id: 'new', label: 'New game', detail: 'Start the story from Act I. Choose how hard first', icon: <Rocket size={18} />, run: () => setScreen('difficulty') },
       { id: 'hangar', label: 'Hangar', detail: `Choose your ship. You're flying the ${ship.name}`, icon: <Warehouse size={18} />, run: () => game.openShowroom() },
       { id: 'leaderboard', label: 'Leaderboard', detail: 'The best pilots and their scores', icon: <Trophy size={18} />, run: () => setScreen('leaderboard') },
@@ -76,6 +76,22 @@ export const MainMenu = ({ game, s, onExit, Leaderboard }: { game: Game; s: Snap
       className="absolute inset-0 pointer-events-none select-none" data-game-ui {...(screen !== 'main' ? { 'data-menu-sub': '' } : {})}>
       {/* Shade the left side so the text reads over the scene */}
       <div className="absolute inset-0" style={{ background: 'linear-gradient(90deg, rgba(2,3,8,0.92) 0%, rgba(2,3,8,0.7) 32%, rgba(2,3,8,0.1) 60%, transparent 75%), linear-gradient(0deg, rgba(2,3,8,0.85) 0%, transparent 22%)' }} />
+      {/* A slowly turning targeting ring and a sweeping scan line: the menu feels alive */}
+      {!compact && (
+        <svg className="absolute right-[-12vw] top-1/2 -translate-y-1/2 h-[120vh] w-[120vh] opacity-40" viewBox="0 0 200 200" aria-hidden="true">
+          <g style={{ transformOrigin: '100px 100px', animation: 'spin 90s linear infinite' }} fill="none" stroke="rgba(103,232,249,0.45)">
+            <circle cx="100" cy="100" r="92" strokeWidth="0.3" strokeDasharray="1 3" />
+            <circle cx="100" cy="100" r="80" strokeWidth="0.6" strokeDasharray="30 8 4 8" />
+            <circle cx="100" cy="100" r="66" strokeWidth="0.25" />
+          </g>
+          <g style={{ transformOrigin: '100px 100px', animation: 'spin 45s linear infinite reverse' }} fill="none" stroke="rgba(232,121,249,0.45)">
+            <circle cx="100" cy="100" r="72" strokeWidth="0.8" strokeDasharray="2 14" />
+            <path d="M100 10 L100 22 M100 178 L100 190 M10 100 L22 100 M178 100 L190 100" strokeWidth="0.6" />
+          </g>
+        </svg>
+      )}
+      <motion.div className="absolute inset-x-0 h-px bg-gradient-to-r from-transparent via-cyan-300/40 to-transparent" animate={{ top: ['0%', '100%'] }} transition={{ duration: 7, repeat: Infinity, ease: 'linear' }} />
+      <style>{'@keyframes spin { to { transform: rotate(360deg); } }'}</style>
 
       <AnimatePresence mode="wait">
         {screen === 'main' && (
@@ -86,7 +102,7 @@ export const MainMenu = ({ game, s, onExit, Leaderboard }: { game: Game; s: Snap
               <p className="mt-2 font-mono text-xs md:text-sm tracking-[0.6em] text-fuchsia-300/90">LAST LIGHT</p>
             </div>
 
-            <nav className={`${compact ? 'mt-3' : 'mt-6 md:mt-10'} flex flex-col gap-0.5 pointer-events-auto max-w-md`} aria-label="Main menu">
+            <nav className={`${compact ? 'mt-3' : 'mt-6 md:mt-10'} flex flex-col gap-0.5 pointer-events-auto max-w-2xl`} aria-label="Main menu">
               {items.map((it, i) => {
                 const on = i === sel;
                 return (
@@ -97,12 +113,14 @@ export const MainMenu = ({ game, s, onExit, Leaderboard }: { game: Game; s: Snap
                     onClick={() => { setSel(i); ui('uiSelect'); it.run(); }}
                     className={`group relative text-left ${compact ? 'py-0.5' : 'py-1.5 md:py-2'} pl-6 outline-none`}
                   >
-                    {on && <motion.span layoutId="menu-bar" className="absolute left-0 top-1/2 h-7 md:h-9 w-1 -translate-y-1/2 rounded-full bg-gradient-to-b from-cyan-300 to-fuchsia-400 shadow-[0_0_18px_rgba(103,232,249,0.8)]" />}
-                    <span className={`flex items-center gap-3 font-bold uppercase tracking-[0.08em] transition-all duration-200 ${compact ? (on ? 'text-white text-lg' : 'text-white/40 text-base') : on ? 'text-white text-2xl md:text-[2.15rem]' : 'text-white/40 text-xl md:text-2xl group-hover:text-white/70'}`}>
-                      <span className={on ? 'text-cyan-300' : 'text-white/30'}>{it.icon}</span>{it.label}
+                    {on && <motion.span layoutId="menu-bar" className="absolute left-0 top-1/2 h-9 md:h-14 w-1.5 -translate-y-1/2 rounded-full bg-gradient-to-b from-cyan-300 to-fuchsia-400 shadow-[0_0_18px_rgba(103,232,249,0.8)]" />}
+                    <span className={`relative flex items-center gap-4 font-black uppercase tracking-[0.06em] transition-all duration-200 ${compact ? (on ? 'text-white text-xl' : 'text-white/40 text-lg') : on ? 'text-white text-4xl md:text-6xl' : 'text-white/35 text-2xl md:text-4xl group-hover:text-white/70'}`}>
+                      <span className={on ? 'text-cyan-300 drop-shadow-[0_0_12px_rgba(103,232,249,0.9)]' : 'text-white/30'}>{it.icon}</span>
+                      <span className={on ? 'bg-gradient-to-r from-white via-cyan-100 to-fuchsia-200 bg-clip-text text-transparent drop-shadow-[0_0_24px_rgba(139,92,246,0.55)]' : ''}>{it.label}</span>
+                      {on && <motion.span key={it.id} initial={{ x: '-30%', opacity: 0 }} animate={{ x: '130%', opacity: [0, 0.8, 0] }} transition={{ duration: 1.1, ease: 'easeOut' }} className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/40 to-transparent skew-x-[-20deg]" />}
                     </span>
                     <AnimatePresence>
-                      {on && <motion.span initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="block overflow-hidden pl-8 font-mono text-[11px] md:text-xs tracking-[0.1em] text-white/60">{it.detail}</motion.span>}
+                      {on && <motion.span initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="block overflow-hidden pl-12 pt-1 font-mono text-xs md:text-sm tracking-[0.1em] text-cyan-100/70">{it.detail}</motion.span>}
                     </AnimatePresence>
                   </motion.button>
                 );
@@ -216,6 +234,7 @@ const DifficultyScreen = ({ game, s, onBack }: { game: Game; s: Snapshot; onBack
     if (training) game.resetTutorial();
     else { try { localStorage.setItem('rm-perihelion-trained', '1'); } catch { /* storage unavailable */ } }
     ui('uiSelect');
+    game.captureMouse(); // (a click: the mouse can aim straight away)
     game.start(1);
   }, [game, pick, training]);
   useEffect(() => {
@@ -311,15 +330,15 @@ const SettingsScreen = ({ game, s, onBack }: { game: Game; s: Snapshot; onBack: 
 const CONTROLS: { title: string; icon: React.ReactNode; rows: [string, string][] }[] = [
   { title: 'Keyboard & mouse', icon: <Keyboard size={18} />, rows: [
     ['Throttle up / brake', 'W / S'], ['Aim the ship', 'Mouse (click the game first)'], ['Pitch & roll (GTA jet)', 'Arrow keys or numpad'], ['Rudder', 'A / D'],
-    ['Guns (hold)', 'Left click or Space'], ['Missile (lock first)', 'Right click or E'], ['Boost', 'Shift'], ['Next target', 'T'], ['Camera distance', 'V'],
+    ['Guns (hold)', 'Left click or Space'], ['Missile: hold on him until the bars meet', 'Hold E or right click'], ['Flares (beat a missile)', 'F'], ['Boost', 'Shift'], ['Next target', 'T'], ['Camera distance', 'V'],
     ['Map', 'M'], ['Invert pitch', 'I'], ['Mouse speed', '- / ='], ['Pause', 'Esc or P'], ['Skip training', 'Tab'],
   ] },
   { title: 'Controller', icon: <Gamepad2 size={18} />, rows: [
     ['Throttle / brake', 'RT / LT'], ['Pitch & roll', 'Left stick'], ['Rudder', 'LB / RB'], ['Look around', 'Right stick'],
-    ['Guns (hold)', 'A'], ['Missile', 'B'], ['Boost', 'X'], ['Next target', 'Y'], ['Menus', 'D-pad, A select, B back'],
+    ['Guns (hold)', 'A'], ['Missile (hold to lock)', 'B'], ['Flares', 'D-pad down'], ['Boost', 'X'], ['Next target', 'Y'], ['Menus', 'D-pad, A select, B back'],
   ] },
   { title: 'Touch (landscape)', icon: <Smartphone size={18} />, rows: [
-    ['Steer', 'Left stick: push the way you want to go'], ['Throttle', 'Automatic'], ['Brake (let a tailing enemy overshoot)', 'BRAKE'], ['Guns (hold)', 'FIRE'], ['Missile', 'MSL'], ['Boost', 'BOOST'], ['Next target', 'TGT'], ['Pause / map', 'Top right'],
+    ['Steer', 'Left stick: push the way you want to go'], ['Throttle', 'Automatic'], ['Brake (let a tailing enemy overshoot)', 'BRAKE'], ['Guns (hold)', 'FIRE'], ['Missile (hold to lock)', 'MSL'], ['Flares', 'FLR'], ['Boost', 'BOOST'], ['Next target', 'TGT'], ['Pause / map', 'Top right'],
   ] },
 ];
 
