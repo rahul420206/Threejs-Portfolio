@@ -252,3 +252,39 @@ export function makeGateTexture(title: string, reward: string, titleColor: strin
   tex.colorSpace = THREE.SRGBColorSpace;
   return { tex, aspect: W / H };
 }
+
+// A power crystal's tag: a round badge with the power's symbol, and the skill's name underneath
+export function makePowerLabel(symbol: 'shield' | 'hull' | 'boost' | 'missiles', text: string, theme: { fill: string; stroke: string; text: string }) {
+  const c = document.createElement('canvas');
+  const g = c.getContext('2d')!;
+  const font = "600 40px 'Fira Code', ui-monospace, monospace";
+  g.font = font;
+  const w = Math.max(160, Math.ceil(g.measureText(text).width) + 40);
+  c.width = w;
+  c.height = 190;
+  const cx = w / 2, cy = 62, R = 54;
+  g.fillStyle = theme.fill; g.strokeStyle = theme.stroke; g.lineWidth = 5;
+  g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.fillStyle = theme.text; g.strokeStyle = theme.text; g.lineWidth = 7; g.lineJoin = 'round'; g.lineCap = 'round';
+  g.beginPath();
+  if (symbol === 'shield') {
+    g.moveTo(cx, cy - 32); g.lineTo(cx + 26, cy - 20); g.lineTo(cx + 22, cy + 8); g.quadraticCurveTo(cx + 14, cy + 26, cx, cy + 34); g.quadraticCurveTo(cx - 14, cy + 26, cx - 22, cy + 8); g.lineTo(cx - 26, cy - 20); g.closePath(); g.stroke();
+  } else if (symbol === 'hull') {
+    g.rect(cx - 9, cy - 30, 18, 60); g.rect(cx - 30, cy - 9, 60, 18); g.fill();
+  } else if (symbol === 'boost') {
+    g.moveTo(cx + 8, cy - 36); g.lineTo(cx - 20, cy + 6); g.lineTo(cx - 2, cy + 6); g.lineTo(cx - 8, cy + 36); g.lineTo(cx + 20, cy - 6); g.lineTo(cx + 2, cy - 6); g.closePath(); g.fill();
+  } else {
+    g.moveTo(cx, cy - 36); g.quadraticCurveTo(cx + 14, cy - 18, cx + 11, cy + 14); g.lineTo(cx - 11, cy + 14); g.quadraticCurveTo(cx - 14, cy - 18, cx, cy - 36); g.fill();
+    g.beginPath(); g.moveTo(cx - 11, cy + 4); g.lineTo(cx - 22, cy + 24); g.lineTo(cx - 9, cy + 18); g.moveTo(cx + 11, cy + 4); g.lineTo(cx + 22, cy + 24); g.lineTo(cx + 9, cy + 18); g.stroke();
+    g.beginPath(); g.moveTo(cx - 6, cy + 20); g.lineTo(cx, cy + 34); g.lineTo(cx + 6, cy + 20); g.fill();
+  }
+  g.font = font;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 8; g.strokeStyle = 'rgba(0,0,0,0.75)';
+  g.strokeText(text, cx, 158);
+  g.fillStyle = theme.text;
+  g.fillText(text, cx, 158);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return { tex, aspect: w / 190 };
+}

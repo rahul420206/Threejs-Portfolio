@@ -302,6 +302,9 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
   const o = s.objective;
   const sp = s.comms ? SPEAKERS[s.comms.speaker] : null;
   const tone = { info: 'text-white', warn: 'text-red-400', good: 'text-cyan-300' } as const;
+  // A row blinks red for a moment when you try something it can't do (out of missiles, no flares...)
+  const blink = (k: string) => s.hudFlash?.key === k && performance.now() - s.hudFlash.at < 1600;
+  const row = (k: string, empty = false) => `flex items-center gap-2 ${blink(k) ? 'text-red-300 animate-pulse' : empty ? 'text-red-300/80' : 'text-white/75'}`;
 
   return (
     <motion.div key="flight" initial={{ opacity: 0 }} animate={{ opacity: s.dying ? 0 : 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }} className="absolute inset-0 font-mono select-none pointer-events-none">
@@ -444,14 +447,14 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
 
       {/* Weapons and flight, with their keys */}
       <div className={`absolute ${s.touch ? 'top-14 right-3' : 'bottom-6 right-6'} flex flex-col items-end gap-1.5 text-[10px] tracking-[0.2em]`}>
-        <div className="flex items-center gap-2 text-white/75">GUNS {!s.touch && (s.pad ? <Kbd>A</Kbd> : <><Kbd>CLICK</Kbd><Kbd>SPACE</Kbd></>)} <span className="text-white/40">HOLD</span></div>
-        <div className="flex items-center gap-2 text-white/75">
-          <span className={s.lock === 'locked' ? 'text-red-300' : s.lock === 'locking' ? 'text-amber-200' : ''}>MISSILES{s.lock === 'locking' ? ' · LOCKING' : ''}</span>
+        <div className={row('guns')}>GUNS {blink('guns') && <span className="text-red-300">OFFLINE NEAR THE GATE</span>} {!s.touch && (s.pad ? <Kbd>A</Kbd> : <><Kbd>CLICK</Kbd><Kbd>SPACE</Kbd></>)} <span className="text-white/40">HOLD</span></div>
+        <div className={row('missiles', s.missiles === 0)}>
+          <span className={s.lock === 'locking' ? 'text-amber-200' : ''}>MISSILES{s.lock === 'locking' ? ' · LOCKING' : ''}{blink('missiles') && (s.missiles === 0 ? ' · EMPTY: ORANGE CRYSTALS' : ' · OFFLINE')}</span>
           {!s.touch && (s.pad ? <Kbd>B</Kbd> : <><Kbd>E</Kbd><Kbd>RIGHT-CLICK</Kbd></>)} <span className="text-white/40">HOLD ON HIM</span>
           <div className="flex gap-1">{Array.from({ length: s.maxMissiles }, (_, i) => <span key={i} className={`h-3 w-2.5 -skew-x-12 border ${i < s.missiles ? 'bg-orange-400 border-orange-300 shadow-[0_0_8px_rgba(251,146,60,0.9)]' : 'border-white/20 bg-black/40'}`} />)}</div>
         </div>
-        <div className="flex items-center gap-2 text-white/75">FLARES {!s.touch && (s.pad ? <Kbd>D-PAD ↓</Kbd> : <Kbd>F</Kbd>)} <span className="flex gap-1">{[0, 1, 2].map(i => <span key={i} className={`h-2.5 w-2.5 rounded-full border ${i < s.flares ? 'bg-amber-300 border-amber-200 shadow-[0_0_8px_rgba(252,211,77,0.9)]' : 'border-white/20'}`} />)}</span></div>
-        <div className="flex items-center gap-2 text-white/75">BOOST {!s.touch && (s.pad ? <Kbd>X</Kbd> : <Kbd>SHIFT</Kbd>)} <span className="tabular-nums text-yellow-200/90">{s.boost}%</span></div>
+        <div className={row('flares', s.flares === 0)}>FLARES{blink('flares') && ' · RECHARGING'} {!s.touch && (s.pad ? <Kbd>D-PAD ↓</Kbd> : <Kbd>F</Kbd>)} <span className="flex gap-1">{[0, 1, 2].map(i => <span key={i} className={`h-2.5 w-2.5 rounded-full border ${i < s.flares ? 'bg-amber-300 border-amber-200 shadow-[0_0_8px_rgba(252,211,77,0.9)]' : 'border-white/20'}`} />)}</span></div>
+        <div className={row('boost', s.boost < 5)}>BOOST {!s.touch && (s.pad ? <Kbd>X</Kbd> : <Kbd>SHIFT</Kbd>)} <span className="tabular-nums text-yellow-200/90">{s.boost}%</span></div>
         {!s.touch && <div className="flex items-center gap-2 text-white/60"><Gauge size={12} /> {s.speed} m/s · THRUST {s.pad ? <Kbd>RT</Kbd> : <Kbd>W</Kbd>} BRAKE {s.pad ? <Kbd>LT</Kbd> : <Kbd>S</Kbd>}</div>}
         {!s.touch && !s.pad && <div className="text-white/45">TARGET <Kbd>T</Kbd> · CAMERA <Kbd>V</Kbd> · MAP <Kbd>M</Kbd> · MOUSE SPEED <Kbd>-</Kbd><Kbd>=</Kbd> {s.mouseSens}</div>}
       </div>

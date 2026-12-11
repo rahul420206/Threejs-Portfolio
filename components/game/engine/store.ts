@@ -70,7 +70,8 @@ export interface Snapshot {
   dying: boolean;
   lockWarn: boolean; // an enemy is locking a missile on you
   lockHold: boolean; // you're holding the missile lock
-  falling: boolean; // the lieutenants are pulling away // shot down: the wreck is breaking up (before the failure screen)
+  falling: boolean; // the lieutenants are pulling away
+  hudFlash: { key: 'missiles' | 'flares' | 'boost' | 'guns'; at: number } | null; // a HUD row to blink // shot down: the wreck is breaking up (before the failure screen)
 }
 
 export class Store<T extends object> {

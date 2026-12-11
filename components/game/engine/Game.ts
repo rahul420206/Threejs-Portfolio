@@ -11,7 +11,7 @@ import { Props, loadProps } from './props';
 import { ChasePath, Frame, newFrame } from './chase';
 import { voice } from './voice';
 import { ClampShader, FinalShader, shieldFrag, shieldVert } from './shaders';
-import { makeLabelTexture } from './textures';
+import { makePowerLabel } from './textures';
 import { MapBlip, Phase, Snapshot, Speaker, Store } from './store';
 import { Soundtrack, gsfx } from './audio';
 import { music as score } from './music';
@@ -69,9 +69,9 @@ const wallAngle = () => (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0
 const FIELD_LEN = 3400; // length of asteroid field kept built around you along the route (it recycles)
 interface ChaseAct { start: THREE.Vector3; yaw: number; seed: number; calm?: [number, number][]; walls: 'field' | 'canyon'; rocks: number; haze: [number, number, number]; gap: [number, number]; pace: number; lost: string }
 const CHASE: ChaseAct[] = [
-  { start: new THREE.Vector3(0, 20, 420), yaw: 0, seed: 11, walls: 'field', rocks: 70, haze: [0.006, 0.008, 0.02], gap: [260, 380], pace: 176, lost: 'Dax Corren escaped with the Lattice Key.' },
-  { start: LOC_CENTER.cinder.clone().add(new THREE.Vector3(0, 60, -4000)), yaw: 0.3, seed: 23, calm: [[5600, 9800]], walls: 'field', rocks: 46, haze: [0.03, 0.012, 0.008], gap: [320, 460], pace: 180, lost: 'The gunship got the key to Voss.' },
-  { start: RAIL_ORIGIN.clone(), yaw: 0, seed: 37, walls: 'canyon', rocks: 95, haze: [0.006, 0.008, 0.02], gap: [200, 320], pace: 184, lost: 'Voss escaped down the trench with the key.' },
+  { start: new THREE.Vector3(0, 20, 420), yaw: 0, seed: 11, walls: 'field', rocks: 70, haze: [0.006, 0.008, 0.02], gap: [150, 240], pace: 198, lost: 'Dax Corren escaped with the Lattice Key.' },
+  { start: LOC_CENTER.cinder.clone().add(new THREE.Vector3(0, 60, -4000)), yaw: 0.3, seed: 23, calm: [[5600, 9800]], walls: 'field', rocks: 46, haze: [0.03, 0.012, 0.008], gap: [170, 260], pace: 202, lost: 'The gunship got the key to Voss.' },
+  { start: RAIL_ORIGIN.clone(), yaw: 0, seed: 37, walls: 'canyon', rocks: 95, haze: [0.006, 0.008, 0.02], gap: [130, 210], pace: 206, lost: 'Voss escaped down the trench with the key.' },
   // Act IV: the race down the trench to the jump gate
   { start: RAIL_ORIGIN.clone().add(new THREE.Vector3(2600, 0, 1800)), yaw: -0.4, seed: 53, walls: 'canyon', rocks: 85, haze: [0.006, 0.01, 0.024], gap: [420, 620], pace: 0, lost: 'Voss reached the gate first. The key is his.' },
 ];
@@ -99,7 +99,7 @@ const sfx = (name: string, ...args: unknown[]): boolean => {
   (f as (...a: unknown[]) => unknown)(...args);
   return true;
 };
-const CLOSEST = 200; // you can close to about this far behind the target; any closer and he guns it (you never end up on top of him)
+const CLOSEST = 230; // he never lets you closer than about this (whatever you fly): you're always chasing
 const ESCAPE_DIST = 1500; // the target is lost if you stay this far back...
 const ESCAPE_TIME = 7; // ...for this long
 
@@ -500,7 +500,7 @@ export class Game {
       hull: 100, shield: 100, heat: 0, overheated: false, boost: 100, speed: 0, throttle: 0.55, missiles: 6, maxMissiles: 6, flares: 3, maxFlares: 3,
       lock: 'none', incoming: false, jammed: false, repairing: false, warning: null, target: null, score: 0, kills: 0, skills: [], totalSkills: 0,
       difficulty: this.difficulty, checkpoint, map: null, failReason: '', result: null, board: loadBoard(), boardPlace: -1, damageTick: 0,
-      cutscene: null, location: LOCATION_INFO.relay.name, route: null, hangarPrompt: false, shipId: 'striker', padlock: false, mouseAim: false, chase: null, tutorial: null, race: null, dying: false, lockWarn: false, lockHold: false, falling: false,
+      cutscene: null, location: LOCATION_INFO.relay.name, route: null, hangarPrompt: false, shipId: 'striker', padlock: false, mouseAim: false, chase: null, tutorial: null, race: null, dying: false, lockWarn: false, lockHold: false, falling: false, hudFlash: null,
       invertPitch: this.invertPitch, mouseSens: this.mouseSens,
     });
 
@@ -655,10 +655,10 @@ export class Game {
       const skill = skills[i % skills.length];
       const power = POWER_ORDER[i % PER_ACT];
       const obj = this.protoCrystal[power].clone();
-      const { tex, aspect } = makeLabelTexture(`${POWERS[power].name} · ${skill}`, POWERS[power].label);
+      const { tex, aspect } = makePowerLabel(power, skill, POWERS[power].label);
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-      label.scale.set(3.4 * aspect / 2.6, 3.4 / 2.6, 1);
-      label.position.y = -2.6;
+      label.scale.set(3.2 * aspect, 3.2, 1);
+      label.position.y = -3.4;
       obj.add(label);
       obj.visible = false;
       this.scene.add(obj);
@@ -1303,7 +1303,7 @@ export class Game {
     } else {
       // A belt: dense near the route (but leaving it clear for the chase), thinning out further away,
       // with the big boulders out on the edges
-      const r = 120 + Math.pow(Math.random(), 1.5) * 1100;
+      const r = 65 + Math.pow(Math.random(), 1.6) * 1100; // the belt crowds in close to the lane
       d[k + 1] = Math.random() * Math.PI * 2; d[k + 2] = r;
       const big = r > 380 && Math.random() < 0.16;
       d[k + 3] = big ? 45 + Math.random() * 75 : 4 + Math.pow(Math.random(), 2.2) * 30;
@@ -1379,12 +1379,12 @@ export class Game {
     this.layoutField(false);
     // Loose rocks drifting near the route ahead: shoot them or fly round them
     while (R.nextObs < R.s + 1500) {
-      const n = Math.random() < 0.25 ? 3 : 1;
+      const n = Math.random() < 0.45 ? 3 : 1;
       for (let i = 0; i < n; i++) {
         const r = rnd(8, 17);
         const mesh = new THREE.Mesh(this.assets.rockGeos[Math.floor(Math.random() * this.assets.rockGeos.length)], this.corridorMat());
         mesh.scale.setScalar(r);
-        R.path.point(R.nextObs + i * 30, rnd(-120, 120), rnd(-65, 65), mesh.position);
+        R.path.point(R.nextObs + i * 30, rnd(-75, 75), rnd(-45, 45), mesh.position); // right in the lane: dodge or shoot
         mesh.rotation.set(rnd(0, 6), rnd(0, 6), 0);
         this.scene.add(mesh);
         this.hazards.push({ mesh, pos: mesh.position, vel: new THREE.Vector3(rnd(-6, 6), rnd(-4, 4), rnd(-6, 6)), r, hp: 3, alive: true, spin: new THREE.Vector3(rnd(-0.5, 0.5), rnd(-0.5, 0.5), 0) });
@@ -1406,11 +1406,16 @@ export class Game {
       const gap = R.qs - R.s;
       let v = R.cfg.pace;
       if (this.tutorial) v = Math.max(60, p.speed + (380 - gap) * 0.8); // training: he waits for you
-      if (gap < CLOSEST) v = Math.max(v, p.speed + (CLOSEST - gap) * 0.9);
-      else if (gap > 700) v -= Math.min(40, (gap - 700) * 0.06);
+      if (gap < CLOSEST) v = Math.max(v, p.speed + 30 + (CLOSEST - gap) * 2);
+      else if (gap > 750) v -= Math.min(45, (gap - 750) * 0.08);
       if (!playing) v = gap < 300 ? Math.max(R.cfg.pace, p.speed + 25) : p.speed;
-      R.qSpeed += (v - R.qSpeed) * (1 - Math.exp(-dt * 1.5));
+      R.qSpeed += (v - R.qSpeed) * (1 - Math.exp(-dt * (gap < CLOSEST ? 6 : 1.5)));
       R.qs += R.qSpeed * dt;
+      if (playing && !this.tutorial) {
+        R.qs = Math.max(R.qs, R.s + CLOSEST * 0.82); // never closer than this along the route...
+        const real = q.pos.distanceTo(p.pos); // ...or in a straight line (cutting the corners)
+        if (real < CLOSEST * 0.82) R.qs += (CLOSEST * 0.82 - real) * Math.min(1, dt * 8);
+      }
       if (playing && !this.actDone && !this.tutorial) R.farT = R.dist > ESCAPE_DIST ? R.farT + dt : Math.max(0, R.farT - dt * 2);
     }
   }
@@ -1465,7 +1470,7 @@ export class Game {
   // range when it's ahead), with a little aim assist onto the lead pip.
   private firePlayerLaser() {
     const p = this.player;
-    if (this.race) { p.fireCd = 0.6; this.banner('WEAPONS OFFLINE', 'The gate\u2019s field fries them. Just fly!', 'warn', 1.4); return; }
+    if (this.race) { p.fireCd = 0.6; this.hudFlash('guns'); return; }
     p.fireCd = 0.085 / this.ship.fireRate;
     const t = this.playerTemplate;
     const m = t.muzzles[p.muzzle++ % 2];
@@ -1490,8 +1495,8 @@ export class Game {
   private launchPlayerMissile() {
     const p = this.player;
     if (this.phase !== 'playing' || !p.alive || p.missileCd > 0) return;
-    if (this.race) { p.missileCd = 0.6; this.banner('WEAPONS OFFLINE', 'The gate\u2019s field fries them. Just fly!', 'warn', 1.4); return; }
-    if (p.missiles <= 0) { gsfx.ui(); this.banner('NO MISSILES', 'Fly through orange crystals to reload', 'warn', 1.6); return; }
+    if (this.race) { p.missileCd = 0.6; this.hudFlash('missiles'); return; }
+    if (p.missiles <= 0) { gsfx.ui(); this.hudFlash('missiles'); return; }
     p.missiles--;
     p.missileCd = 0.45;
     const locked = p.lockT >= 1 && this.target && this.target.alive ? this.target : null;
@@ -1839,9 +1844,8 @@ export class Game {
       case 'escort': {
         // Wingman: fight the nearest enemy near you, otherwise fly in formation
         // (Juno leaves the target himself to you, and she keeps up however fast you fly)
-        const foe = this.nearest(s.pos, 900, t => t.team === 'enemy' && t.dying < 0 && t.kind !== 'voss' && t !== this.quarry);
-        if (foe) { s.target = foe; desired.copy(this.aimDir(s, foe, this.v3)); speed = Math.max(spec.max * 0.85, p.speed * 1.1); shootAt = foe; }
-        else {
+        // (She holds formation off your left wing: chasing enemies, she just circled them and got in the way)
+        {
           const slot = this.v3.set(-40, 7, -30).applyQuaternion(p.quat).add(p.pos);
           desired.copy(slot).sub(s.pos);
           const d = desired.length();
@@ -2020,7 +2024,7 @@ export class Game {
     const y = c.oy * spread + 32 * Math.sin(t * 0.43);
     const target = R.path.point(along, x, y, this.v3);
     const prev = this.v4.copy(s.pos);
-    s.pos.lerp(target, 1 - Math.exp(-dt * 3));
+    s.pos.lerp(target, 1 - Math.exp(-dt * (isTarget ? 12 : 3))); // (the villain sits right on his line: no lag for you to close into)
     s.vel.copy(s.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
     s.speed = s.vel.length();
     // Faces down the route, banking as it weaves
@@ -2036,8 +2040,8 @@ export class Game {
       // They shoot back over their shoulder; the target also lays mines in your path
       s.fireCd -= dt;
       if (s.fireCd <= 0 && s.pos.distanceTo(p.pos) < 900) {
-        s.fireCd = (isTarget ? rnd(1.8, 3.0) : rnd(1.4, 2.6)) / this.diff.fire;
-        for (let i = 0; i < (isTarget ? 2 : 1); i++) this.turretShot(s.pos, this.playerTarget(), s.spec.dmg * 0.8, isTarget ? 0.045 : 0.065, 0);
+        s.fireCd = (isTarget ? rnd(1.0, 1.7) : rnd(1.2, 2.2)) / this.diff.fire;
+        for (let i = 0; i < (isTarget ? 3 : 1); i++) this.turretShot(s.pos, this.playerTarget(), s.spec.dmg * 1.05, isTarget ? 0.035 : 0.055, 0);
         gsfx.enemyShot();
       }
       s.mineCd = (s.mineCd ?? rnd(5, 7)) - dt;
@@ -3337,10 +3341,10 @@ export class Game {
           s.fireCd = 0.13;
           L.burst--;
           const tail = this.td.set(0, 0, -this.lib[s.kind].length * 0.5).applyQuaternion(s.quat).add(s.pos);
-          this.turretShot(tail, this.playerTarget(), s.spec.dmg * 0.9, 0.02, 0);
+          this.turretShot(tail, this.playerTarget(), s.spec.dmg * 1.15, 0.02, 0);
           this.flashes.spawn(tail, 6, [5, 2.2, 1], 0.08);
           sfx('enemyBlaster', d) || gsfx.enemyShot();
-          if (L.burst === 0) L.burstT = rnd(1.4, 2.4) / this.diff.fire;
+          if (L.burst === 0) L.burstT = rnd(0.9, 1.6) / this.diff.fire;
         }
       }
       this.enemyMissile(s, dt);
@@ -3357,20 +3361,22 @@ export class Game {
     if (!s.obj.visible || s.pos.distanceTo(p.pos) > 1400) { s.missileCd = Math.max(s.missileCd, 3); return; }
     if (s.missileCd > 1.8) return;
     if (s.missileCd > 0) { this.lockWarnUntil = this.time + 0.2; return; }
-    s.missileCd = rnd(15, 22) / this.diff.fire;
+    s.missileCd = rnd(10, 15) / this.diff.fire;
     if (s.pos.distanceTo(p.pos) > 1400 || !p.alive) return;
     const tail = this.td.set(0, 0, -this.lib[s.kind].length * 0.6).applyQuaternion(s.quat).add(s.pos);
     const dir = this.tc.copy(p.pos).sub(tail).normalize();
     this.spawnMissile(tail, dir.multiplyScalar(90).add(s.vel), this.playerTarget(), 'enemy');
     sfx('missileLaunch') || gsfx.missile();
-    this.banner('MISSILE INCOMING', this.touch ? 'Tap FLARES!' : 'Press F for flares!', 'warn', 1.8);
   }
 
   /** Pop flares: enemy missiles chasing you go for them instead and burst short of you */
+  /** Make a HUD row blink (out of missiles, no flares...) instead of a banner across the screen */
+  private hudFlash(key: 'missiles' | 'flares' | 'boost' | 'guns') { this.store.set({ hudFlash: { key, at: performance.now() } }); }
+
   deployFlares() {
     const p = this.player;
     if (this.phase !== 'playing' || !p.alive || this.flareCd > 0) return;
-    if (p.flares <= 0) { gsfx.ui(); this.banner('NO FLARES', 'They come back over time', 'warn', 1.2); return; }
+    if (p.flares <= 0) { gsfx.ui(); this.hudFlash('flares'); return; }
     p.flares--;
     this.flareCd = 0.8;
     this.spawnFlares(p.pos, p.vel, 'ally');
