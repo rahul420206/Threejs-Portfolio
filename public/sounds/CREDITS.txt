@@ -4,3 +4,38 @@ Rock impacts (impactMining, impactPunch, footstep_concrete): "Impact Sounds" by 
 Optional: drop your own asteroid-break.mp3 here and the portfolio will use it for shattered asteroids.
 asteroid_smash.m4a: "rock_breaking" by Blender Foundation (https://opengameart.org/content/rockbreaking), CC-BY 3.0. Trimmed to 4 s with a fade-out.
 boom_deep_1.m4a, boom_deep_2.m4a: "Boom Pack 1" by dklon (https://opengameart.org/content/boom-pack-1), CC-BY 3.0.
+
+==========================================================================================
+PERIHELION game effects: public/sounds/game/*.m4a
+==========================================================================================
+Designed for this site (Python/numpy offline sound design, then AAC via macOS afconvert). Each file is a
+mix of original synthesis (released with the site) and the recordings listed below. Every file was
+trimmed, pitched/time-shifted, filtered, layered, reverberated and peak-normalised to -1 dBFS.
+
+Original synthesis (no third-party audio):
+  blaster_*, blasterheavy_*, enemyblaster_*, lancerfire_*, beam_*: "struck wire" dispersive chirps
+    (group delay c/sqrt(f), the physics behind film blaster sounds), synthesized crack, body and tail.
+  sirenloop, portalloop, hyperloop, enginehum, count, go, checkpoint, uihover, uiselect, uiback, uitab,
+  tutorialping, pickup, powerup, upgrade, wave, warning, charge, lancercharge, novaready, hittick,
+  minearm, streak, roll: synthesized.
+
+Recordings used (freesound.org HQ previews; all CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/):
+  "Huge Explosion Part 1 - Shockwave" by bevibeldesign  https://freesound.org/people/bevibeldesign/sounds/366091/  (portalopen, lieutenant)
+  "Huge Explosion Part 3 - Long Crash" by bevibeldesign https://freesound.org/people/bevibeldesign/sounds/366086/  (explcapital, nova)
+  "Sci-Fi_Explosion_2.wav" by Anomaex                   https://freesound.org/people/Anomaex/sounds/490266/        (expllarge_1)
+  "Explosion_Debris_Short_Stereo.wav" by Nox_Sound      https://freesound.org/people/Nox_Sound/sounds/560510/      (explosion debris tails, shipbreakup, gameover)
+  "Explosion 1" by magnuswaker                          https://freesound.org/people/magnuswaker/sounds/523089/    (explsmall, missilehit, portalenter)
+  "Self Destruct/Alpha-11 Warhead Explosion" by FusionWolf3740 https://freesound.org/people/FusionWolf3740/sounds/568877/ (expllarge_2, explcapital)
+  "Astronomical Explosion" by SamsterBirdies            https://freesound.org/people/SamsterBirdies/sounds/760509/ (explcapital, nova)
+  "Explosion004.wav" by klangfabrik                     https://freesound.org/people/klangfabrik/sounds/220062/    (expllarge_0, shipbreakup)
+  "Sharp Explosion 4 (of 5)" by Rudmer_Rotteveel        https://freesound.org/people/Rudmer_Rotteveel/sounds/336011/ (explosions, missilehit, lieutenant)
+  "Firecracker Explosion" by unfa                       https://freesound.org/people/unfa/sounds/609588/           (expllarge, missilehit crack)
+  "S35-22 Steel girders wrench and tear; creaking metal.wav" by craigsmith https://freesound.org/people/craigsmith/sounds/675486/ (shipbreakup)
+  "METLImpt_Metal Impact Creak Resonant" by SoundDesignForYou https://freesound.org/people/SoundDesignForYou/sounds/697748/ (shipbreakup, hullhit)
+  "Rocket Launch" by Jarusca                            https://freesound.org/people/Jarusca/sounds/521377/        (missilelaunch)
+  "CAS Missile Launching (WITH SOME REVERB).wav" by morganpurkis https://freesound.org/people/morganpurkis/sounds/398214/ (missilelaunch)
+  "Rocket Launch Boost and Burning (Version B)" by TheLittleCrow https://freesound.org/people/TheLittleCrow/sounds/774270/ (missilelaunch, missileloop, afterburner, booststart, shipout, launch)
+  "Jet Engine" by m_cel                                 https://freesound.org/people/m_cel/sounds/534856/          (afterburner, booststart, boostend)
+  "DSGNWhsh_Whoosh, Futuristic, Synthetic, Pass-By, Cinematic_03" by JW_Audio https://freesound.org/people/JW_Audio/sounds/848212/ (shipout, shipin)
+Kenney "Sci-fi Sounds" (CC0, https://kenney.nl): explosionCrunch_*, impactMetal_*, forceField_000 layered into
+  explsmall, expllarge, hullhit, shieldhit, missilehit, shipin.
