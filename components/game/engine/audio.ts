@@ -296,7 +296,7 @@ export const gsfx = {
   /** Enemy cannons. Pass the distance (world units) if you have it: far shots are quieter. */
   enemyBlaster: (distance?: number) => {
     const d = distance !== undefined && Number.isFinite(distance) ? distance : 0;
-    const g = 1 / (1 + (d / 300) ** 2);
+    const g = 1 / (1 + (d / 480) ** 2); // far shots are quieter, but you still hear him firing back
     if (g < 0.04) return;
     if (!play('enemyblaster', { gain: g * dbJitter(1), jitter: 0.05, max: 5, lowpass: d > 200 ? 9000 - Math.min(6000, d * 8) : undefined })) {
       if (!playSample('laser', { volume: 0.1 * g, rate: 0.7, jitter: 0.1 })) tone('square', 320, 110, 0.16, 0.022 * g);

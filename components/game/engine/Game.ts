@@ -69,9 +69,9 @@ const wallAngle = () => (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0
 const FIELD_LEN = 3400; // length of asteroid field kept built around you along the route (it recycles)
 interface ChaseAct { start: THREE.Vector3; yaw: number; seed: number; calm?: [number, number][]; walls: 'field' | 'canyon'; rocks: number; haze: [number, number, number]; gap: [number, number]; pace: number; lost: string }
 const CHASE: ChaseAct[] = [
-  { start: new THREE.Vector3(0, 20, 420), yaw: 0, seed: 11, walls: 'field', rocks: 70, haze: [0.006, 0.008, 0.02], gap: [150, 240], pace: 198, lost: 'Dax Corren escaped with the Lattice Key.' },
-  { start: LOC_CENTER.cinder.clone().add(new THREE.Vector3(0, 60, -4000)), yaw: 0.3, seed: 23, calm: [[5600, 9800]], walls: 'field', rocks: 46, haze: [0.03, 0.012, 0.008], gap: [170, 260], pace: 202, lost: 'The gunship got the key to Voss.' },
-  { start: RAIL_ORIGIN.clone(), yaw: 0, seed: 37, walls: 'canyon', rocks: 95, haze: [0.006, 0.008, 0.02], gap: [130, 210], pace: 206, lost: 'Voss escaped down the trench with the key.' },
+  { start: new THREE.Vector3(0, 20, 420), yaw: 0, seed: 11, walls: 'field', rocks: 70, haze: [0.006, 0.008, 0.02], gap: [230, 340], pace: 182, lost: 'Dax Corren escaped with the Lattice Key.' },
+  { start: LOC_CENTER.cinder.clone().add(new THREE.Vector3(0, 60, -4000)), yaw: 0.3, seed: 23, calm: [[5600, 9800]], walls: 'field', rocks: 46, haze: [0.03, 0.012, 0.008], gap: [290, 420], pace: 186, lost: 'The gunship got the key to Voss.' },
+  { start: RAIL_ORIGIN.clone(), yaw: 0, seed: 37, walls: 'canyon', rocks: 95, haze: [0.006, 0.008, 0.02], gap: [190, 290], pace: 190, lost: 'Voss escaped down the trench with the key.' },
   // Act IV: the race down the trench to the jump gate
   { start: RAIL_ORIGIN.clone().add(new THREE.Vector3(2600, 0, 1800)), yaw: -0.4, seed: 53, walls: 'canyon', rocks: 85, haze: [0.006, 0.01, 0.024], gap: [420, 620], pace: 0, lost: 'Voss reached the gate first. The key is his.' },
 ];
@@ -99,7 +99,7 @@ const sfx = (name: string, ...args: unknown[]): boolean => {
   (f as (...a: unknown[]) => unknown)(...args);
   return true;
 };
-const CLOSEST = 230; // he never lets you closer than about this (whatever you fly): you're always chasing
+const CLOSEST = 170; // you can close to about this far behind him; any closer and he guns it (you never end up on top of him)
 const ESCAPE_DIST = 1500; // the target is lost if you stay this far back...
 const ESCAPE_TIME = 7; // ...for this long
 
@@ -193,6 +193,7 @@ interface Ship {
   // your tail to shoot (brake to make him overshoot into your sights)
   lt?: { name: string; mode: 'ahead' | 'dropBack' | 'behind' | 'overshoot'; t: number; side: number; burst: number; burstT: number; off: number; x: number; y: number; exposed: number };
   tag?: string;
+  dodge?: THREE.Vector3; // how far it's swerved off its line round the rocks
 }
 
 interface Part { kind: 'core' | 'turret'; pos: THREE.Vector3; local: THREE.Vector3; hp: number; maxHp: number; alive: boolean; obj: THREE.Object3D; radius: number; fireCd: number; name: string; role?: 'generator' | 'reactor' }
@@ -205,7 +206,7 @@ interface Flare { pos: THREE.Vector3; vel: THREE.Vector3; life: number; sprite: 
 // Power crystals (each named after one of the portfolio's skills). Nothing recharges on its own:
 // what you pick up is what you have.
 type Power = 'shield' | 'hull' | 'boost' | 'missiles';
-interface Crystal { obj: THREE.Group; pos: THREE.Vector3; skill: string; alive: boolean; label: THREE.Sprite; power: Power; act: number }
+interface Crystal { obj: THREE.Group; pos: THREE.Vector3; skill: string; alive: boolean; label: THREE.Sprite; power: Power; act: number; s: number; respawn: number }
 const POWERS: Record<Power, { name: string; tint: [number, number, number]; base: number; css: string; label: { fill: string; stroke: string; text: string } }> = {
   shield: { name: 'SHIELD', tint: [0.6, 2.2, 5], base: 0x1d4ed8, css: '#38bdf8', label: { fill: 'rgba(8,30,70,0.75)', stroke: 'rgba(125,211,252,0.95)', text: '#e0f2fe' } },
   hull: { name: 'REPAIR', tint: [0.6, 4, 1.2], base: 0x15803d, css: '#4ade80', label: { fill: 'rgba(8,50,24,0.75)', stroke: 'rgba(134,239,172,0.95)', text: '#dcfce7' } },
@@ -215,6 +216,7 @@ const POWERS: Record<Power, { name: string; tint: [number, number, number]; base
 // Twelve crystals per act, in this order along the route
 const POWER_ORDER: Power[] = ['shield', 'boost', 'hull', 'missiles', 'shield', 'boost', 'shield', 'hull', 'boost', 'missiles', 'shield', 'hull'];
 const PER_ACT = POWER_ORDER.length;
+const CRYSTAL_GAP = 620; // metres of route between crystals (about one every 3-4 s at chase speed)
 interface Rock { pos: THREE.Vector3; r: number }
 
 interface Dread {
@@ -316,6 +318,8 @@ export class Game {
   private protoMissile: THREE.Group;
   private protoMine: THREE.Group;
   private protoCrystal = {} as Record<Power, THREE.Group>;
+  private nextCrystalS = 0; // where along the route the next crystal goes (they keep coming the whole act)
+  private crystalSpin = 0;
   private torpedoMat: THREE.SpriteMaterial;
   private flareMat: THREE.SpriteMaterial;
 
@@ -393,6 +397,8 @@ export class Game {
   private flareT = 0;
   private lastS = 0;
   private avoidC = new THREE.Vector3();
+  private ca = new THREE.Vector3(); private cb = new THREE.Vector3(); private cc = new THREE.Vector3();
+  private dreadR?: number;
   private steerAcc = 0; // mouse movement since the training last looked (for the steer step)
   private ta = new THREE.Vector3(); private tb = new THREE.Vector3(); private tc = new THREE.Vector3(); private td = new THREE.Vector3(); private te = new THREE.Vector3();
   // The hyperspace tunnel between star systems
@@ -662,7 +668,7 @@ export class Game {
       obj.add(label);
       obj.visible = false;
       this.scene.add(obj);
-      this.crystals.push({ obj, pos: obj.position, skill, alive: true, label, power, act: Math.floor(i / PER_ACT) + 1 });
+      this.crystals.push({ obj, pos: obj.position, skill, alive: true, label, power, act: Math.floor(i / PER_ACT) + 1, s: 0, respawn: 0 });
       this.disposables.push(tex, label.material);
     }
 
@@ -1303,7 +1309,7 @@ export class Game {
     } else {
       // A belt: dense near the route (but leaving it clear for the chase), thinning out further away,
       // with the big boulders out on the edges
-      const r = 65 + Math.pow(Math.random(), 1.6) * 1100; // the belt crowds in close to the lane
+      const r = 100 + Math.pow(Math.random(), 1.5) * 1100; // the belt crowds in near the lane
       d[k + 1] = Math.random() * Math.PI * 2; d[k + 2] = r;
       const big = r > 380 && Math.random() < 0.16;
       d[k + 3] = big ? 45 + Math.random() * 75 : 4 + Math.pow(Math.random(), 2.2) * 30;
@@ -1340,6 +1346,63 @@ export class Game {
     this.route = null;
   }
 
+  /** Is a rock of radius r at p overlapping a big structure (the relay station, the Voyager probe, the
+   *  dreadnought)? Asteroids must never be drawn through them. */
+  private insideStructure(p: THREE.Vector3, r: number) {
+    if (p.distanceTo(STATION_POS) < (this.station?.radius ?? 700) + r + 60) return true;
+    const vg = this.props?.voyager;
+    if (vg && vg.parent && p.distanceTo(vg.position) < 70 + r) return true;
+    const D = this.dread;
+    if (D) {
+      D.group.updateMatrixWorld();
+      const c = this.ca.setFromMatrixPosition(D.group.matrixWorld);
+      if (p.distanceTo(c) < (this.dreadR ??= new THREE.Box3().setFromObject(D.group).getBoundingSphere(new THREE.Sphere()).radius) + r + 40) return true;
+    }
+    return false;
+  }
+
+  /** Keep a ship flying the route clear of the rocks: it eases round anything ahead (smoothly, like a
+   *  pilot jinking), and if it would still touch one it's pushed out to the surface. pos is where it's
+   *  going this frame and is changed in place. */
+  private steerClear(s: Ship, pos: THREE.Vector3, dt: number) {
+    const R = this.route;
+    if (!R) return;
+    const rad = this.lib[s.kind].length * 0.5 + 4;
+    const dodge = (s.dodge ??= new THREE.Vector3());
+    const want = this.cb.set(0, 0, 0);
+    const ahead = this.cc.copy(s.vel).multiplyScalar(0.9).add(pos); // where it'll be in ~1 s
+    const check = (x: number, y: number, z: number, r: number) => {
+      const dx = x - pos.x, dy = y - pos.y, dz = z - pos.z;
+      const lim = r + rad + 260;
+      if (dx * dx + dy * dy + dz * dz > lim * lim) return;
+      // closest point on the segment pos -> ahead
+      const sx = ahead.x - pos.x, sy = ahead.y - pos.y, sz = ahead.z - pos.z;
+      const l2 = sx * sx + sy * sy + sz * sz || 1;
+      const t = clamp((dx * sx + dy * sy + dz * sz) / l2, 0, 1);
+      let ex = pos.x + sx * t - x, ey = pos.y + sy * t - y, ez = pos.z + sz * t - z;
+      let d = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      const need = r + rad + 14;
+      if (d >= need) return;
+      if (d < 1e-3) { ex = 0; ey = 1; ez = 0; d = 1; }
+      const k = (need - d) / d;
+      want.x += ex * k; want.y += ey * k; want.z += ez * k;
+    };
+    for (const col of R.rockCol) for (let k = 0; k < col.length; k += 4) if (col[k + 3] > 0) check(col[k], col[k + 1], col[k + 2], col[k + 3]);
+    for (const h of this.hazards) if (h.alive) check(h.pos.x, h.pos.y, h.pos.z, h.r);
+    dodge.lerp(want, 1 - Math.exp(-dt * 5));
+    pos.add(dodge);
+    // and never inside one, whatever happens
+    const push = (x: number, y: number, z: number, r: number) => {
+      const dx = pos.x - x, dy = pos.y - y, dz = pos.z - z, need = r + rad;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= need * need) return;
+      const d = Math.sqrt(d2) || 1;
+      pos.set(x + dx / d * need, y + (d2 ? dy / d : 1) * need, z + dz / d * need);
+    };
+    for (const col of R.rockCol) for (let k = 0; k < col.length; k += 4) if (col[k + 3] > 0) push(col[k], col[k + 1], col[k + 2], col[k + 3]);
+    for (const h of this.hazards) if (h.alive) push(h.pos.x, h.pos.y, h.pos.z, h.r);
+  }
+
   // Rocks behind you are recycled to the far end of the field
   private layoutField(all: boolean) {
     const R = this.route!;
@@ -1354,10 +1417,12 @@ export class Game {
         const ang = d[k + 1], r = d[k + 2];
         R.path.point(d[k], Math.cos(ang) * r, Math.sin(ang) * r * 0.62, o.position);
         o.rotation.set(ang * 3.1, ang * 1.7 + d[k] * 0.01, ang);
-        o.scale.setScalar(d[k + 3]);
+        // never inside the station, a wreck or the dreadnought: a rock that would be is left out
+        const blocked = this.insideStructure(o.position, d[k + 3]);
+        o.scale.setScalar(blocked ? 0 : d[k + 3]);
         o.updateMatrix();
         mesh.setMatrixAt(i, o.matrix);
-        col[k] = o.position.x; col[k + 1] = o.position.y; col[k + 2] = o.position.z; col[k + 3] = d[k + 3] * 0.86;
+        col[k] = o.position.x; col[k + 1] = o.position.y; col[k + 2] = o.position.z; col[k + 3] = blocked ? 0 : d[k + 3] * 0.86;
       }
       if (changed) mesh.instanceMatrix.needsUpdate = true;
     });
@@ -1379,12 +1444,13 @@ export class Game {
     this.layoutField(false);
     // Loose rocks drifting near the route ahead: shoot them or fly round them
     while (R.nextObs < R.s + 1500) {
-      const n = Math.random() < 0.45 ? 3 : 1;
+      const n = Math.random() < 0.32 ? 3 : 1;
       for (let i = 0; i < n; i++) {
         const r = rnd(8, 17);
         const mesh = new THREE.Mesh(this.assets.rockGeos[Math.floor(Math.random() * this.assets.rockGeos.length)], this.corridorMat());
         mesh.scale.setScalar(r);
-        R.path.point(R.nextObs + i * 30, rnd(-75, 75), rnd(-45, 45), mesh.position); // right in the lane: dodge or shoot
+        R.path.point(R.nextObs + i * 30, rnd(-100, 100), rnd(-55, 55), mesh.position); // in the lane: dodge or shoot
+        if (this.insideStructure(mesh.position, r)) continue; // (never inside the station or a ship)
         mesh.rotation.set(rnd(0, 6), rnd(0, 6), 0);
         this.scene.add(mesh);
         this.hazards.push({ mesh, pos: mesh.position, vel: new THREE.Vector3(rnd(-6, 6), rnd(-4, 4), rnd(-6, 6)), r, hp: 3, alive: true, spin: new THREE.Vector3(rnd(-0.5, 0.5), rnd(-0.5, 0.5), 0) });
@@ -1406,15 +1472,15 @@ export class Game {
       const gap = R.qs - R.s;
       let v = R.cfg.pace;
       if (this.tutorial) v = Math.max(60, p.speed + (380 - gap) * 0.8); // training: he waits for you
-      if (gap < CLOSEST) v = Math.max(v, p.speed + 30 + (CLOSEST - gap) * 2);
-      else if (gap > 750) v -= Math.min(45, (gap - 750) * 0.08);
+      if (gap < CLOSEST) v = Math.max(v, p.speed + 10 + (CLOSEST - gap) * 1.2);
+      else if (gap > 600) v -= Math.min(50, (gap - 600) * 0.1); // drop too far back and he eases off so you can catch up
       if (!playing) v = gap < 300 ? Math.max(R.cfg.pace, p.speed + 25) : p.speed;
-      R.qSpeed += (v - R.qSpeed) * (1 - Math.exp(-dt * (gap < CLOSEST ? 6 : 1.5)));
+      R.qSpeed += (v - R.qSpeed) * (1 - Math.exp(-dt * (gap < CLOSEST ? 3 : 1.5)));
       R.qs += R.qSpeed * dt;
       if (playing && !this.tutorial) {
-        R.qs = Math.max(R.qs, R.s + CLOSEST * 0.82); // never closer than this along the route...
+        R.qs = Math.max(R.qs, R.s + CLOSEST * 0.6); // never right on top of him along the route...
         const real = q.pos.distanceTo(p.pos); // ...or in a straight line (cutting the corners)
-        if (real < CLOSEST * 0.82) R.qs += (CLOSEST * 0.82 - real) * Math.min(1, dt * 8);
+        if (real < CLOSEST * 0.6) R.qs += (CLOSEST * 0.6 - real) * Math.min(1, dt * 5);
       }
       if (playing && !this.actDone && !this.tutorial) R.farT = R.dist > ESCAPE_DIST ? R.farT + dt : Math.max(0, R.farT - dt * 2);
     }
@@ -2023,6 +2089,7 @@ export class Game {
     const x = c.ox * spread + (isTarget ? 70 : 40) * Math.sin(t * 0.5) + 18 * Math.sin(t * 1.6);
     const y = c.oy * spread + 32 * Math.sin(t * 0.43);
     const target = R.path.point(along, x, y, this.v3);
+    this.steerClear(s, target, dt); // round the rocks, never through them
     const prev = this.v4.copy(s.pos);
     s.pos.lerp(target, 1 - Math.exp(-dt * (isTarget ? 12 : 3))); // (the villain sits right on his line: no lag for you to close into)
     s.vel.copy(s.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
@@ -2039,10 +2106,10 @@ export class Game {
     if (this.phase === 'playing') {
       // They shoot back over their shoulder; the target also lays mines in your path
       s.fireCd -= dt;
-      if (s.fireCd <= 0 && s.pos.distanceTo(p.pos) < 900) {
-        s.fireCd = (isTarget ? rnd(1.0, 1.7) : rnd(1.2, 2.2)) / this.diff.fire;
-        for (let i = 0; i < (isTarget ? 3 : 1); i++) this.turretShot(s.pos, this.playerTarget(), s.spec.dmg * 1.05, isTarget ? 0.035 : 0.055, 0);
-        gsfx.enemyShot();
+      if (s.fireCd <= 0 && s.pos.distanceTo(p.pos) < 1100) {
+        s.fireCd = (isTarget ? rnd(1.5, 2.5) : rnd(1.3, 2.4)) / this.diff.fire;
+        for (let i = 0; i < 2; i++) this.turretShot(s.pos, this.playerTarget(), s.spec.dmg * 0.88, isTarget ? 0.042 : 0.06, 0);
+        sfx('enemyBlaster', s.pos.distanceTo(p.pos)) || gsfx.enemyShot();
       }
       s.mineCd = (s.mineCd ?? rnd(5, 7)) - dt;
       if (isTarget && (s.kind === 'voss' || this.flags.mines) && s.mineCd <= 0) { s.mineCd = rnd(5, 7); this.dropMine(s); }
@@ -2273,15 +2340,59 @@ export class Game {
     this.flares = this.flares.filter(f => { if (f.life > 0) return true; this.scene.remove(f.sprite); return false; });
   }
 
+  /** Put a crystal on the route at distance s, spread round the lane (a golden-angle spiral, so they
+   *  cover every side evenly): most within easy reach, every third out among the rocks */
+  private placeCrystal(c: Crystal, s: number) {
+    const R = this.route;
+    if (!R) return;
+    const a = (this.crystalSpin++ * 2.39996) % (Math.PI * 2);
+    const r = this.crystalSpin % 3 === 0 ? rnd(130, 220) : rnd(20, 110);
+    c.s = s;
+    R.path.point(s, Math.cos(a) * r, Math.sin(a) * r * 0.6, c.pos);
+    c.alive = true;
+    c.obj.visible = true;
+    c.obj.scale.setScalar(1);
+  }
+
+  /** Crystals keep coming all act: one you've picked up or flown past goes back out ahead of you, so
+   *  there's always another chance to top up. Off the route (free flight) they're scattered around you. */
+  private recycleCrystals(dt: number) {
+    if (this.phase !== 'playing' || this.act < 1 || this.act > 4) return;
+    const R = this.route, p = this.player;
+    for (const c of this.crystals) {
+      if (c.act !== this.act) continue;
+      if (c.alive && c.obj.visible) {
+        const passed = R ? c.s < R.s - 350 : c.pos.distanceTo(p.pos) > 2600;
+        if (!passed) continue;
+        c.alive = false; c.obj.visible = false; c.respawn = 0;
+      }
+      c.respawn += dt;
+      if (c.respawn < 1.5) continue;
+      if (R) {
+        if (this.nextCrystalS > R.s + 12 * CRYSTAL_GAP) continue; // the stretch ahead is stocked
+        this.nextCrystalS = Math.max(this.nextCrystalS, R.s + 1500);
+        this.placeCrystal(c, this.nextCrystalS + rnd(-120, 120));
+        this.nextCrystalS += CRYSTAL_GAP;
+      } else {
+        // Free flight: somewhere in front of you, 500-1400 m out, in any direction you might head
+        const dir = this.v1.set(rnd(-1, 1), rnd(-0.4, 0.4), 1.4).normalize().applyQuaternion(p.quat);
+        c.pos.copy(p.pos).addScaledVector(dir, rnd(500, 1400));
+        c.alive = true; c.obj.visible = true;
+      }
+      c.respawn = 0;
+    }
+  }
+
   private updateCrystals(dt: number) {
     const p = this.player;
+    this.recycleCrystals(dt);
     for (const c of this.crystals) {
       if (!c.alive || !c.obj.visible) continue;
       c.obj.rotation.y += dt * 0.8;
       if (this.phase !== 'playing' || !p.alive || c.pos.distanceTo(p.pos) > 30) continue;
       c.alive = false;
       c.obj.visible = false;
-      this.skills = [...this.skills, c.skill];
+      if (!this.skills.includes(c.skill)) this.skills = [...this.skills, c.skill];
       let gain = '';
       switch (c.power) {
         case 'shield': p.shield = Math.min(100, p.shield + 40); gain = '+40 SHIELD'; break;
@@ -2433,6 +2544,8 @@ export class Game {
       parts.push({ kind: 'turret', pos: new THREE.Vector3(), local: new THREE.Vector3(x, y, z), hp: 14, maxHp: 14, alive: true, obj: t, radius: 3.2 * DREAD_SCALE, fireCd: rnd(1, 3), name: 'FLAK TURRET' });
     }
     this.dread = { home: at.clone(), model, group, parts, hangarT: 8, arriving: warp ? 1 : 0, moving: false, dying: -1, alive: true };
+    this.dreadR = undefined;
+    if (this.route) this.layoutField(true); // clear any rocks out of where it sits
     if (warp) { this.flashFx = 0.5; this.trauma = Math.min(1, this.trauma + 0.5); gsfx.explosion(4); }
   }
 
@@ -2441,6 +2554,7 @@ export class Game {
     this.scene.remove(this.dread.group);
     this.dread.group.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry && !this.disposables.includes(m.geometry)) m.geometry.dispose(); });
     this.dread = null;
+    this.dreadR = undefined;
   }
 
   private updateDread(dt: number, playing: boolean) {
@@ -2703,10 +2817,10 @@ export class Game {
       c.alive = mine; // anything you didn't pick up in an act is gone
       c.obj.visible = mine;
       if (!mine) continue;
-      const a = rnd(0, Math.PI * 2), r = j % 3 === 0 ? rnd(140, 240) : rnd(25, 120);
-      R.path.point(R.s + 900 + j * 1050 + rnd(0, 350), Math.cos(a) * r, Math.sin(a) * r * 0.6, c.pos);
+      this.placeCrystal(c, R.s + 700 + j * CRYSTAL_GAP);
       j++;
     }
+    this.nextCrystalS = R.s + 700 + j * CRYSTAL_GAP;
     const sirensOff = () => { if (n === 1) window.setTimeout(() => { sfx('siren', false); (this.station as unknown as { alarm?: (on: boolean) => void }).alarm?.(false); }, 7000); };
     if (intro.length && !this.seen['act' + n]) {
       this.seen['act' + n] = true;
@@ -3321,6 +3435,7 @@ export class Game {
     L.y += (wy - L.y) * (1 - Math.exp(-dt * 1.5));
     const prev = this.ta.copy(s.pos);
     R.path.point(along, L.x, L.y, s.pos);
+    this.steerClear(s, s.pos, dt);
     s.vel.copy(s.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
     s.speed = s.vel.length();
     const f = R.path.frame(along, this.chaseFrame);
@@ -3341,10 +3456,10 @@ export class Game {
           s.fireCd = 0.13;
           L.burst--;
           const tail = this.td.set(0, 0, -this.lib[s.kind].length * 0.5).applyQuaternion(s.quat).add(s.pos);
-          this.turretShot(tail, this.playerTarget(), s.spec.dmg * 1.15, 0.02, 0);
+          this.turretShot(tail, this.playerTarget(), s.spec.dmg * 0.95, 0.02, 0);
           this.flashes.spawn(tail, 6, [5, 2.2, 1], 0.08);
           sfx('enemyBlaster', d) || gsfx.enemyShot();
-          if (L.burst === 0) L.burstT = rnd(0.9, 1.6) / this.diff.fire;
+          if (L.burst === 0) L.burstT = rnd(1.2, 2.1) / this.diff.fire;
         }
       }
       this.enemyMissile(s, dt);
@@ -3361,7 +3476,7 @@ export class Game {
     if (!s.obj.visible || s.pos.distanceTo(p.pos) > 1400) { s.missileCd = Math.max(s.missileCd, 3); return; }
     if (s.missileCd > 1.8) return;
     if (s.missileCd > 0) { this.lockWarnUntil = this.time + 0.2; return; }
-    s.missileCd = rnd(10, 15) / this.diff.fire;
+    s.missileCd = rnd(13, 19) / this.diff.fire;
     if (s.pos.distanceTo(p.pos) > 1400 || !p.alive) return;
     const tail = this.td.set(0, 0, -this.lib[s.kind].length * 0.6).applyQuaternion(s.quat).add(s.pos);
     const dir = this.tc.copy(p.pos).sub(tail).normalize();
@@ -3693,6 +3808,7 @@ export class Game {
     r.y += ((ring ? ring.y : 0) - r.y) * k;
     const prev = this.v3.copy(v.pos);
     R.path.point(r.vs, r.x, r.y, v.pos);
+    this.steerClear(v, v.pos, dt);
     v.vel.copy(v.pos).sub(prev).divideScalar(Math.max(dt, 1e-3));
     v.speed = v.vel.length();
     const f = R.path.frame(r.vs, this.chaseFrame);
