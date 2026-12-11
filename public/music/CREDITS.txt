@@ -1,0 +1,26 @@
+PERIHELION score: music by Scott Buckley, released under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+www.scottbuckley.com.au
+
+Every file is an edit of the MP3 from the track's page on scottbuckley.com.au: a section was cut out,
+its end crossfaded into its start so it loops seamlessly (loop points in components/game/engine/music.ts),
+loudness-matched (about -16 LUFS for action, -17 LUFS for ambient) and re-encoded to AAC at 112 kbps.
+
+menu.m4a     'Last and First Light' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au
+             https://www.scottbuckley.com.au/library/last-and-first-light/   (0:09-1:47, looped)
+hangar.m4a   'Machina' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au
+             https://www.scottbuckley.com.au/library/machina/                (0:20-1:43, looped)
+chase.m4a    'Simulacra' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au
+             https://www.scottbuckley.com.au/library/simulacra/              (2:04-3:31, looped)
+battle.m4a   'Terminus' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au
+             https://www.scottbuckley.com.au/library/terminus/               (1:38-3:19, looped)
+race.m4a     'Legacy' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au
+             https://www.scottbuckley.com.au/library/legacy/                 (4:19-5:51, looped)
+boss.m4a     'Goliath' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au
+             https://www.scottbuckley.com.au/library/goliath/                (1:24-3:06, looped)
+victory.m4a  'The Endurance' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au
+             https://www.scottbuckley.com.au/library/the-endurance/          (final 15 s, faded)
+defeat.m4a   'The Fall' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au
+             https://www.scottbuckley.com.au/library/the-fall/               (opening 9 s, faded)
+
+Per the composer's terms, the music is used here synchronised with the game; it is not offered for
+separate download, resale or upload to streaming services.

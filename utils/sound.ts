@@ -1,28 +1,153 @@
 import { useCallback } from 'react';
 
-// Synthesized sounds (no audio assets). One shared AudioContext for the whole app —
-// browsers cap how many contexts a page may create, so never make one per sound.
+// One shared AudioContext for the whole app (browsers cap how many contexts a page may create, so
+// never make one per sound), with a small mixing desk:
+//
+//   effects  -> sfx bus ----\
+//   music    -> music bus -> duck --> master (volume, mute) -> safety limiter -> speakers
+//   dialogue -> dialogue bus ---/            (getAudio().out, used by the voice player)
+//
+// The dialogue bus also feeds a side-chain envelope follower that ducks the music while anyone speaks,
+// with no polling: it is an audio-rate control signal patched into the duck gain.
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+let sfxBus: GainNode | null = null;
+let musicBus: GainNode | null = null;
+let duckManual: GainNode | null = null;
+let duckAuto: GainNode | null = null;
+let duckDepth: GainNode | null = null;
+let dialog: GainNode | null = null;
 let noiseBuffer: AudioBuffer | null = null;
 let muted = false;
+
+const MASTER_TRIM = 0.6; // the site's long-standing master level
+const MUSIC_TRIM = 0.5; // music sits under effects and dialogue (files are mastered to about -16 LUFS)
+const DUCK_DEPTH = 0.55; // dialogue pulls the music down by about 7 dB
+// Chrome/Safari/Firefox add automatic make-up gain to a DynamicsCompressorNode; this undoes it so the
+// limiter only ever turns peaks down (measured in headless Chrome for the settings below).
+const LIMITER_MAKEUP_COMP = 0.8937;
+
+// ---------------------------------------------------------------------------
+// Volume settings (0..1 each), persisted, applied live
+// ---------------------------------------------------------------------------
+export type Volumes = { master: number; music: number; sfx: number };
+const VOL_KEY = 'rm-perihelion-volume';
+const DEFAULT_VOLUMES: Volumes = { master: 1, music: 1, sfx: 1 };
+const clamp01 = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
+const readVolumes = (): Volumes => {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(VOL_KEY) : null;
+    const v = raw ? JSON.parse(raw) : {};
+    return { master: clamp01(v.master, 1), music: clamp01(v.music, 1), sfx: clamp01(v.sfx, 1) };
+  } catch {
+    return { ...DEFAULT_VOLUMES };
+  }
+};
+let volumes: Volumes = readVolumes();
+const listeners = new Set<(v: Volumes) => void>();
+// Sliders are linear to the eye; loudness isn't. A square law gives an even-feeling taper.
+const taper = (v: number) => v * v;
+
+const applyVolumes = (smooth = 0.05) => {
+  if (!ctx || !master || !sfxBus || !musicBus) return;
+  const t = ctx.currentTime;
+  master.gain.setTargetAtTime(muted ? 0 : MASTER_TRIM * taper(volumes.master), t, smooth);
+  sfxBus.gain.setTargetAtTime(taper(volumes.sfx), t, smooth);
+  musicBus.gain.setTargetAtTime(MUSIC_TRIM * taper(volumes.music), t, smooth);
+};
+
+export const getVolumes = (): Volumes => ({ ...volumes });
+export const setVolumes = (v: Partial<Volumes>) => {
+  volumes = { master: clamp01(v.master, volumes.master), music: clamp01(v.music, volumes.music), sfx: clamp01(v.sfx, volumes.sfx) };
+  try { localStorage.setItem(VOL_KEY, JSON.stringify(volumes)); } catch { /* storage unavailable */ }
+  applyVolumes();
+  listeners.forEach(fn => fn(getVolumes()));
+};
+/** Subscribe to volume changes (for settings sliders); returns an unsubscribe function. */
+export const onVolumesChange = (fn: (v: Volumes) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+
+/** Music ducking by hand (cutscenes, the voice player). Automatic ducking under dialogue happens anyway. */
+export const duckMusic = (on: boolean) => {
+  if (!ctx || !duckManual || !duckDepth) return;
+  const t = ctx.currentTime;
+  duckManual.gain.setTargetAtTime(on ? 1 - DUCK_DEPTH : 1, t, on ? 0.12 : 0.45);
+  // while ducked by hand, the side-chain stands down so the two never stack
+  duckDepth.gain.setTargetAtTime(on ? 0 : DUCK_DEPTH, t, 0.1);
+};
+
+const buildGraph = (ac: AudioContext) => {
+  master = ac.createGain();
+  const limiter = ac.createDynamicsCompressor();
+  limiter.threshold.value = -2;
+  limiter.knee.value = 1;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.15;
+  const makeup = ac.createGain();
+  makeup.gain.value = LIMITER_MAKEUP_COMP;
+  master.connect(limiter).connect(makeup).connect(ac.destination);
+
+  sfxBus = ac.createGain();
+  sfxBus.connect(master);
+  dialog = ac.createGain();
+  dialog.connect(master);
+  musicBus = ac.createGain();
+  duckManual = ac.createGain();
+  duckAuto = ac.createGain();
+  musicBus.connect(duckManual).connect(duckAuto).connect(master);
+
+  // Side-chain: |dialogue| -> 0.7 Hz low-pass (an envelope: ~0.2 s to duck, holds ~0.7 s through pauses) -> saturating map -> -depth into duckAuto.gain
+  const rect = ac.createWaveShaper();
+  const rc = new Float32Array(1025);
+  for (let i = 0; i < rc.length; i++) rc[i] = Math.abs(i / 512 - 1);
+  rect.curve = rc;
+  const env = ac.createBiquadFilter();
+  env.type = 'lowpass';
+  env.frequency.value = 0.7;
+  env.Q.value = 0.5;
+  const shape = ac.createWaveShaper();
+  const sc = new Float32Array(2049);
+  for (let i = 0; i < sc.length; i++) { const x = i / 1024 - 1; sc[i] = -Math.min(1, Math.max(0, x * 60)); }
+  shape.curve = sc;
+  duckDepth = ac.createGain();
+  duckDepth.gain.value = DUCK_DEPTH;
+  dialog.connect(rect).connect(env).connect(shape).connect(duckDepth).connect(duckAuto.gain);
+  applyVolumes(0.001);
+};
 
 const getCtx = () => {
   try {
     if (!ctx) {
       const AC = window.AudioContext || (window as any).webkitAudioContext;
       if (!AC) return null;
-      ctx = new AC() as AudioContext;
-      master = ctx.createGain();
-      master.gain.value = 0.6;
-      master.connect(ctx.destination);
+      ctx = new AC({ latencyHint: 'interactive' }) as AudioContext;
+      buildGraph(ctx);
     }
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => { /* needs a gesture */ });
     return ctx;
   } catch {
     return null;
   }
 };
+
+// Mobile Safari (and Chrome's autoplay policy) only start audio inside a user gesture: on the first
+// touch/click/key, resume the context and play one silent sample, then stop listening.
+if (typeof window !== 'undefined') {
+  const evts = ['touchstart', 'touchend', 'pointerdown', 'mousedown', 'keydown'] as const;
+  const unlock = () => {
+    const ac = getCtx();
+    if (!ac) return;
+    try {
+      const s = ac.createBufferSource();
+      s.buffer = ac.createBuffer(1, 1, ac.sampleRate);
+      s.connect(ac.destination);
+      s.start(0);
+    } catch { /* ignore */ }
+    const done = () => { if (ac.state === 'running') evts.forEach(e => window.removeEventListener(e, unlock, true)); };
+    if (ac.state === 'running') done(); else ac.resume().then(done, () => { /* next gesture */ });
+  };
+  evts.forEach(e => window.addEventListener(e, unlock, { capture: true, passive: true }));
+}
 
 const getNoise = (ac: AudioContext) => {
   if (!noiseBuffer) {
@@ -43,7 +168,7 @@ export const tone = (
   delay = 0
 ) => {
   const ac = getCtx();
-  if (!ac || !master || muted) return;
+  if (!ac || !sfxBus || muted) return;
   const t = ac.currentTime + delay;
   const osc = ac.createOscillator();
   const gain = ac.createGain();
@@ -53,7 +178,7 @@ export const tone = (
   gain.gain.setValueAtTime(volume, t);
   gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
   osc.connect(gain);
-  gain.connect(master);
+  gain.connect(sfxBus);
   osc.start(t);
   osc.stop(t + duration);
 };
@@ -61,7 +186,7 @@ export const tone = (
 // Filtered white noise burst — the body of every explosion
 export const noise = (duration: number, volume: number, cutoff: number) => {
   const ac = getCtx();
-  if (!ac || !master || muted) return;
+  if (!ac || !sfxBus || muted) return;
   const t = ac.currentTime;
   const src = ac.createBufferSource();
   src.buffer = getNoise(ac);
@@ -74,7 +199,7 @@ export const noise = (duration: number, volume: number, cutoff: number) => {
   gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(master);
+  gain.connect(sfxBus);
   src.start(t);
   src.stop(t + duration);
 };
@@ -82,7 +207,7 @@ export const noise = (duration: number, volume: number, cutoff: number) => {
 // Band-passed noise whose centre frequency sweeps: wind rush, engines spooling up or down
 export const sweep = (duration: number, volume: number, from: number, to: number, q = 0.8, delay = 0) => {
   const ac = getCtx();
-  if (!ac || !master || muted) return;
+  if (!ac || !sfxBus || muted) return;
   const t = ac.currentTime + delay;
   const src = ac.createBufferSource();
   src.buffer = getNoise(ac);
@@ -98,7 +223,7 @@ export const sweep = (duration: number, volume: number, from: number, to: number
   gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(master);
+  gain.connect(sfxBus);
   src.start(t);
   src.stop(t + duration + 0.05);
 };
@@ -121,12 +246,12 @@ const getBrown = (ac: AudioContext) => {
 };
 export const flyby = () => {
   const ac = getCtx();
-  if (!ac || !master) return null;
+  if (!ac || !sfxBus) return null;
   const t0 = ac.currentTime;
   const out = ac.createGain();
   out.gain.value = 1;
   const pan = ac.createStereoPanner ? ac.createStereoPanner() : null;
-  if (pan) out.connect(pan).connect(master); else out.connect(master);
+  if (pan) out.connect(pan).connect(sfxBus); else out.connect(sfxBus);
   const rv = getReverb(ac);
   if (rv) { const send = ac.createGain(); send.gain.value = 0.35; out.connect(send); send.connect(rv); }
 
@@ -197,7 +322,7 @@ export const flyby = () => {
         g.gain.setValueAtTime(0.0001, t);
         g.gain.exponentialRampToValueAtTime(0.5, t + 0.05);
         g.gain.exponentialRampToValueAtTime(0.0001, t + 1.0);
-        o.connect(g).connect(pan ?? master);
+        o.connect(g).connect(pan ?? sfxBus);
         if (rv) g.connect(rv);
         o.start(t);
         o.stop(t + 1.05);
@@ -236,7 +361,7 @@ export type SampleName = keyof typeof SAMPLE_FILES;
 // A small generated room reverb, so effects ring out and fade instead of stopping dead
 let reverb: ConvolverNode | null = null;
 const getReverb = (ac: AudioContext) => {
-  if (reverb || !master) return reverb;
+  if (reverb || !sfxBus) return reverb;
   const len = Math.floor(ac.sampleRate * 2.2);
   const ir = ac.createBuffer(2, len, ac.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
@@ -248,7 +373,7 @@ const getReverb = (ac: AudioContext) => {
   const wet = ac.createGain();
   wet.gain.value = 0.55;
   reverb.connect(wet);
-  wet.connect(master);
+  wet.connect(sfxBus);
   return reverb;
 };
 const buffers: Partial<Record<SampleName, AudioBuffer[]>> = {};
@@ -284,7 +409,7 @@ if (typeof window !== 'undefined') {
 export const playSample = (name: SampleName, opts: { volume?: number; rate?: number; jitter?: number; duration?: number; delay?: number; reverb?: number; buffer?: AudioBuffer } = {}) => {
   const ac = getCtx();
   const list = buffers[name];
-  if (!ac || !master || (!list?.length && !opts.buffer)) return false;
+  if (!ac || !sfxBus || (!list?.length && !opts.buffer)) return false;
   if (muted) return true;
   const { volume = 0.5, rate = 1, jitter = 0.06, duration, delay = 0 } = opts;
   const t = ac.currentTime + delay;
@@ -298,7 +423,7 @@ export const playSample = (name: SampleName, opts: { volume?: number; rate?: num
     g.gain.exponentialRampToValueAtTime(0.001, t + duration);
   }
   src.connect(g);
-  g.connect(master);
+  g.connect(sfxBus);
   if (opts.reverb) {
     const rv = getReverb(ac);
     if (rv) { const send = ac.createGain(); send.gain.value = opts.reverb; g.connect(send); send.connect(rv); }
@@ -375,15 +500,38 @@ export const sfx = {
 export const setMuted = (value: boolean) => {
   muted = value;
   // Also silences anything that is already playing (engine hum, music)
-  if (master && ctx) master.gain.setTargetAtTime(value ? 0 : 0.6, ctx.currentTime, 0.03);
+  applyVolumes(0.03);
 };
 export const isMuted = () => muted;
 
-// Shared context + output bus, for anything that needs more than a one-shot blip
+// Shared context + buses, for anything that needs more than a one-shot blip.
+// `out` is the dialogue bus (the voice player uses it); effects go to `sfx`, music to `music`.
 export const getAudio = () => {
   const ac = getCtx();
-  return ac && master ? { ctx: ac, out: master, noise: getNoise(ac) } : null;
+  return ac && dialog && sfxBus && musicBus
+    ? { ctx: ac, out: dialog, sfx: sfxBus, music: musicBus, noise: getNoise(ac), reverb: getReverb(ac) }
+    : null;
 };
+
+// Fetch + decode an audio file once (cached). Resolves to null if it's missing or undecodable.
+const fileCache = new Map<string, Promise<AudioBuffer | null>>();
+const decoded = new Map<string, AudioBuffer>();
+export const loadBuffer = (url: string): Promise<AudioBuffer | null> => {
+  let p = fileCache.get(url);
+  if (!p) {
+    const ac = getCtx();
+    if (!ac) return Promise.resolve(null);
+    p = fetch(url)
+      .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then(data => ac.decodeAudioData(data))
+      .then(buf => { decoded.set(url, buf); return buf; })
+      .catch(() => { fileCache.delete(url); return null; });
+    fileCache.set(url, p);
+  }
+  return p;
+};
+/** The decoded buffer if it has finished loading, else null (never waits). */
+export const getBuffer = (url: string) => decoded.get(url) ?? null;
 
 // Kept for existing components
 export const useSound = () => {
