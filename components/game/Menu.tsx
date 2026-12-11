@@ -69,6 +69,7 @@ export const MainMenu = ({ game, s, onExit, Leaderboard }: { game: Game; s: Snap
 
   const back = () => { ui('uiBack'); setScreen('main'); };
   const cur = items[sel];
+  const compact = s.touch || (typeof window !== 'undefined' && window.innerHeight < 620);
 
   return (
     <motion.div key="menu" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.3 } }} transition={{ duration: 0.8 }}
@@ -81,11 +82,11 @@ export const MainMenu = ({ game, s, onExit, Leaderboard }: { game: Game; s: Snap
           <motion.div key="main" initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.35 }} className="absolute inset-0 flex flex-col p-5 sm:p-8 md:p-12 overflow-y-auto">
             <div>
               <p className="font-mono text-[10px] md:text-xs tracking-[0.45em] text-cyan-300/80">RAHUL MATTA PRESENTS</p>
-              <h1 className="mt-1 text-5xl sm:text-6xl md:text-8xl font-black tracking-tight text-white leading-[0.9] drop-shadow-[0_0_40px_rgba(139,92,246,0.55)]">PERIHELION</h1>
+              <h1 className={`mt-1 font-black tracking-tight text-white leading-[0.9] drop-shadow-[0_0_40px_rgba(139,92,246,0.55)] ${compact ? 'text-4xl' : 'text-5xl sm:text-6xl md:text-8xl'}`}>PERIHELION</h1>
               <p className="mt-2 font-mono text-xs md:text-sm tracking-[0.6em] text-fuchsia-300/90">LAST LIGHT</p>
             </div>
 
-            <nav className="mt-6 md:mt-10 flex flex-col gap-0.5 pointer-events-auto max-w-md" aria-label="Main menu">
+            <nav className={`${compact ? 'mt-3' : 'mt-6 md:mt-10'} flex flex-col gap-0.5 pointer-events-auto max-w-md`} aria-label="Main menu">
               {items.map((it, i) => {
                 const on = i === sel;
                 return (
@@ -94,10 +95,10 @@ export const MainMenu = ({ game, s, onExit, Leaderboard }: { game: Game; s: Snap
                     initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.05 * i }}
                     onMouseEnter={() => { if (!on) go(i); }} onFocus={() => setSel(i)}
                     onClick={() => { setSel(i); ui('uiSelect'); it.run(); }}
-                    className="group relative text-left py-1.5 md:py-2 pl-6 outline-none"
+                    className={`group relative text-left ${compact ? 'py-0.5' : 'py-1.5 md:py-2'} pl-6 outline-none`}
                   >
                     {on && <motion.span layoutId="menu-bar" className="absolute left-0 top-1/2 h-7 md:h-9 w-1 -translate-y-1/2 rounded-full bg-gradient-to-b from-cyan-300 to-fuchsia-400 shadow-[0_0_18px_rgba(103,232,249,0.8)]" />}
-                    <span className={`flex items-center gap-3 font-bold uppercase tracking-[0.08em] transition-all duration-200 ${on ? 'text-white text-2xl md:text-[2.15rem]' : 'text-white/40 text-xl md:text-2xl group-hover:text-white/70'}`}>
+                    <span className={`flex items-center gap-3 font-bold uppercase tracking-[0.08em] transition-all duration-200 ${compact ? (on ? 'text-white text-lg' : 'text-white/40 text-base') : on ? 'text-white text-2xl md:text-[2.15rem]' : 'text-white/40 text-xl md:text-2xl group-hover:text-white/70'}`}>
                       <span className={on ? 'text-cyan-300' : 'text-white/30'}>{it.icon}</span>{it.label}
                     </span>
                     <AnimatePresence>
@@ -109,7 +110,7 @@ export const MainMenu = ({ game, s, onExit, Leaderboard }: { game: Game; s: Snap
             </nav>
 
             {/* Details of the highlighted item */}
-            <div className="hidden md:block absolute right-10 bottom-24 w-[min(28rem,36vw)]">
+            <div className={compact ? 'hidden' : 'hidden md:block absolute right-10 bottom-24 w-[min(28rem,36vw)]'}>
               <AnimatePresence mode="wait">
                 <motion.div key={cur?.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25 }} className="rounded-2xl border border-white/10 bg-black/45 p-5 backdrop-blur-md">
                   {cur?.id === 'new' && (<><Label>The story</Label><p className="mt-2 text-sm text-gray-200 leading-relaxed">{PREMISE}</p><p className="mt-3 text-xs text-gray-400 leading-relaxed">Four acts. In each one the villain runs, calls in two lieutenants to stop you, and you have to beat them before you can catch him. It ends with a race to a jump gate.</p></>)}

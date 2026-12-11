@@ -4031,7 +4031,7 @@ export class Game {
     if (this.phase === 'playing' && p.alive) {
       const R = this.route;
       if (!R && !this.portal && p.pos.distanceTo(this.zoneCenter) > ARENA) warning = this.outOfBoundsT > 2.5 ? 'AUTOPILOT: TURNING BACK' : 'LEAVING THE COMBAT ZONE';
-      else if (R && this.quarryShown() && !this.actDone && !this.tutorial && R.dist > 1000) warning = R.farT > 0.5 ? `LOSING HIM · CLOSE IN! ${Math.ceil(ESCAPE_TIME - R.farT)}` : 'HE\u2019S GETTING AWAY · FULL THROTTLE, BOOST!';
+      else if (R && this.quarryShown() && this.hunt.phase !== 'lieutenants' && !this.actDone && !this.tutorial && R.dist > 1000) warning = R.farT > 0.5 ? `LOSING HIM · CLOSE IN! ${Math.ceil(ESCAPE_TIME - R.farT)}` : 'HE\u2019S GETTING AWAY · FULL THROTTLE, BOOST!';
       else if (p.hull < p.maxHull * 0.25) warning = 'HULL CRITICAL · FLY THROUGH A GREEN CRYSTAL';
     }
     this.store.set({
@@ -4040,7 +4040,7 @@ export class Game {
       lock: p.lockT >= 1 ? 'locked' : p.lockT > 0.05 ? 'locking' : 'none', incoming, jammed: this.jamT > 0, repairing: p.repairing, warning, target,
       score: this.score, kills: this.kills, objective: this.objective(), pad: this.pad, padlock: this.padlock,
       race: this.raceSnapshot(),
-      chase: this.route && this.quarryShown() && !this.actDone ? { range: clamp((this.route.dist - 150) / (ESCAPE_DIST - 150), 0, 1), danger: clamp(this.route.farT / ESCAPE_TIME, 0, 1) } : null,
+      chase: this.route && this.quarryShown() && this.hunt.phase !== 'lieutenants' && !this.actDone ? { range: clamp((this.route.dist - 150) / (ESCAPE_DIST - 150), 0, 1), danger: clamp(this.route.farT / ESCAPE_TIME, 0, 1) } : null,
     });
   }
 

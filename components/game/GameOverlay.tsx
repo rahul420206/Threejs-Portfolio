@@ -306,7 +306,7 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
     <motion.div key="flight" initial={{ opacity: 0 }} animate={{ opacity: s.dying ? 0 : 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }} className="absolute inset-0 font-mono select-none pointer-events-none">
       {/* Objective */}
       <div className={s.touch ? 'absolute top-2 left-1/2 -translate-x-1/2 w-[min(40vw,360px)]' : 'absolute top-3 left-3 md:top-5 md:left-5 max-w-[62vw] sm:max-w-sm'}>
-        <div className="text-[10px] tracking-[0.3em] text-cyan-300/80">{s.actTitle} <span className="text-white/40">· {s.location.toUpperCase()}</span></div>
+        {!s.touch && <div className="text-[10px] tracking-[0.3em] text-cyan-300/80">{s.actTitle} <span className="text-white/40">· {s.location.toUpperCase()}</span></div>}
         {o && (
           <div className="mt-1.5 rounded-lg border border-white/10 bg-black/45 px-3 py-2 backdrop-blur-sm">
             <div className="flex items-start gap-2 text-[12px] md:text-[13px] leading-snug text-white"><Crosshair size={13} className="mt-0.5 shrink-0 text-yellow-300" />{o.title}</div>
@@ -352,7 +352,7 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
       {/* Radio */}
       <AnimatePresence>
         {s.comms && sp && (
-          <motion.div key={s.comms.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className={s.touch ? 'absolute bottom-2 left-1/2 -translate-x-1/2 w-[min(44vw,420px)]' : 'absolute left-3 md:left-6 top-[176px] md:top-[184px] w-[min(92vw,460px)]'}>
+          <motion.div key={s.comms.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className={s.touch ? 'absolute top-[38%] left-1/2 -translate-x-1/2 w-[min(46vw,420px)] scale-90' : 'absolute left-3 md:left-6 top-[176px] md:top-[184px] w-[min(92vw,460px)]'}>
             <div className="flex items-start gap-3 rounded-xl border bg-black/60 px-3.5 py-2.5 backdrop-blur-md" style={{ borderColor: `${sp.color}55`, boxShadow: `0 0 24px ${sp.color}22` }}>
               <Portrait speaker={s.comms.speaker} color={sp.color} size={s.touch ? 34 : 48} />
               <div className="min-w-0">
@@ -376,7 +376,7 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
 
       {/* Pursuit range: how far ahead the target is. Keep it out of the red */}
       {s.chase && (
-        <div className={`absolute left-1/2 -translate-x-1/2 text-center ${s.touch ? 'top-2 w-[min(30vw,220px)]' : 'top-[86px] md:top-[100px] w-[min(70vw,260px)]'}`}>
+        <div className={s.touch ? 'absolute left-[10px] top-[142px] w-[150px] text-center' : 'absolute left-1/2 -translate-x-1/2 text-center top-[86px] md:top-[100px] w-[min(70vw,260px)]'}>
           <div className={`text-[9px] tracking-[0.3em] ${s.chase.danger > 0 ? 'text-red-300 animate-pulse' : 'text-white/50'}`}>{s.chase.danger > 0 ? 'LOSING HIM' : 'RANGE'}</div>
           <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-gradient-to-r from-emerald-400/70 via-amber-300/70 to-red-500/80">
             <div className="absolute top-1/2 h-3 w-1 -translate-y-1/2 rounded bg-white shadow-[0_0_6px_white]" style={{ left: `calc(${(s.chase.range * 100).toFixed(1)}% - 2px)` }} />
@@ -424,7 +424,7 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
       </AnimatePresence>
 
       {/* Warnings */}
-      <div className="absolute inset-x-0 top-[30%] flex flex-col items-center gap-2">
+      <div className={`absolute inset-x-0 ${s.touch ? 'top-[31%] scale-90' : 'top-[30%]'} flex flex-col items-center gap-2`}>
         {s.incoming && <div className="rounded border border-red-500/70 bg-red-600/20 px-3 py-1 text-sm font-bold tracking-[0.3em] text-red-300 animate-pulse">MISSILE INCOMING</div>}
         {s.warning && <div className="rounded border border-orange-400/60 bg-orange-500/15 px-3 py-1 text-xs font-bold tracking-[0.25em] text-orange-200 animate-pulse">{s.warning}</div>}
         {s.jammed && <div className="text-xs tracking-[0.3em] text-red-300 animate-pulse">RADAR JAMMED</div>}
@@ -454,9 +454,9 @@ const Flight = ({ game, s, onExit }: { game: Game; s: Snapshot; onExit: () => vo
       {/* Banners */}
       <AnimatePresence>
         {s.banner && !paused && (
-          <motion.div key={s.banner.id} initial={{ opacity: 0, scale: 1.4, letterSpacing: '0.6em' }} animate={{ opacity: 1, scale: 1, letterSpacing: '0.2em' }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.5 }} className="absolute inset-x-0 top-[18%] text-center px-4">
-            <div className={`text-2xl md:text-5xl font-bold ${tone[s.banner.tone]} drop-shadow-[0_0_25px_rgba(139,92,246,0.9)]`}>{s.banner.title}</div>
-            {s.banner.sub && <div className="mt-3 text-xs md:text-sm tracking-[0.12em] text-gray-300 font-sans">{s.banner.sub}</div>}
+          <motion.div key={s.banner.id} initial={{ opacity: 0, scale: 1.4, letterSpacing: '0.6em' }} animate={{ opacity: 1, scale: 1, letterSpacing: '0.2em' }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.5 }} className={`absolute inset-x-0 text-center px-4 ${s.touch ? 'top-[24%]' : 'top-[18%]'}`}>
+            <div className={`${s.touch ? 'text-xl' : 'text-2xl md:text-5xl'} font-bold ${tone[s.banner.tone]} drop-shadow-[0_0_25px_rgba(139,92,246,0.9)]`}>{s.banner.title}</div>
+            {s.banner.sub && !s.touch && <div className="mt-3 text-xs md:text-sm tracking-[0.12em] text-gray-300 font-sans">{s.banner.sub}</div>}
           </motion.div>
         )}
       </AnimatePresence>
