@@ -382,6 +382,7 @@ export class Game {
   private retrying = false;
   private showroom: Showroom | null = null;
   private prevPos = new THREE.Vector3();
+  private avoidC = new THREE.Vector3();
   private steerAcc = 0; // mouse movement since the training last looked (for the steer step)
   private ta = new THREE.Vector3(); private tb = new THREE.Vector3(); private tc = new THREE.Vector3(); private td = new THREE.Vector3(); private te = new THREE.Vector3();
   // The hyperspace tunnel between star systems
@@ -672,7 +673,7 @@ export class Game {
     this.extraWarm.push(spawnShip(lib, 'phantom', assets).group, spawnShip(lib, 'player', assets).group);
     this.extraWarm.push(this.protoMissile.clone(), this.protoMine.clone(), new THREE.Sprite(this.torpedoMat));
 
-    this.resetPlayer(new THREE.Vector3(0, 40, 260), new THREE.Vector3(0.3, 0, 1));
+    this.resetPlayer(this.station.anchors.playerStart.pos.clone().add(STATION_POS), new THREE.Vector3(0.3, 0, 1));
     this.resize();
   }
 
@@ -2043,7 +2044,7 @@ export class Game {
       const d = ahead.distanceTo(center);
       if (d < radius) desired.addScaledVector(this.v4.copy(ahead).sub(center).normalize(), 2.5 * (1 - d / radius)).normalize();
     };
-    push(STATION_POS, 200);
+    if (s.pos.distanceTo(STATION_POS) < this.station.radius + 400) for (const c of this.station.colliders) if (c.radius > 40) push(this.avoidC.copy(c.center).applyMatrix4(this.station.group.matrixWorld), c.radius + 40);
     if (this.dread && this.dread.alive) push(this.dread.group.position, 300);
     if (s.pos.distanceTo(BELT_C) < BELT_R + BELT_T + 150) {
       for (const r of this.rocks) if (r.r > 12) push(r.pos, r.r + 40);
