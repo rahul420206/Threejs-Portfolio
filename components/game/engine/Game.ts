@@ -14,6 +14,7 @@ import { ClampShader, FinalShader, shieldFrag, shieldVert } from './shaders';
 import { makeLabelTexture } from './textures';
 import { MapBlip, Phase, Snapshot, Speaker, Store } from './store';
 import { Soundtrack, gsfx } from './audio';
+import { music as score } from './music';
 import { PLAYER_SHIPS, ShipInstance, ShipKind, ShipLibrary, ShipMods, ShipTemplate, disposeLibrary, driveEngines, loadShips, playerShip, spawnShip } from './ships';
 import { Showroom } from './showroom';
 import { startRun } from '../leaderboardClient';
@@ -382,6 +383,7 @@ export class Game {
   private retrying = false;
   private showroom: Showroom | null = null;
   private prevPos = new THREE.Vector3();
+  private wasBoosting = false;
   private avoidC = new THREE.Vector3();
   private steerAcc = 0; // mouse movement since the training last looked (for the steer step)
   private ta = new THREE.Vector3(); private tb = new THREE.Vector3(); private tc = new THREE.Vector3(); private td = new THREE.Vector3(); private te = new THREE.Vector3();
@@ -722,6 +724,7 @@ export class Game {
   /** Revealed while still in hyperspace; drops out of warp beside the relay */
   arrive() {
     if ((import.meta as any).env?.DEV) { (window as any).__game = this; (window as any).__voice = voice; }
+    score.play('menu', { fade: 3 });
     this.arrival = 1;
     this.dropped = false;
     this.fade = 1;
@@ -747,8 +750,8 @@ export class Game {
     this.crystals.forEach(c => { c.alive = true; c.obj.visible = false; });
     this.player.damageTaken = 0;
     this.phase = 'playing';
-    this.music.start();
-    this.music.intensity = 0;
+    score.muffle(0);
+    score.play('chase');
     gsfx.start();
     voice.preload();
     this.store.set({ phase: 'playing', result: null, failReason: '', skills: [], boardPlace: -1, map: null, shipId: this.shipId, cutscene: null, route: null });
@@ -782,13 +785,13 @@ export class Game {
   togglePause() {
     // Esc both releases the mouse (which pauses) and may reach the page as a key press: don't let it un-pause
     if (this.phase === 'paused' && performance.now() - this.lockChangedAt < 300) return;
-    if (this.phase === 'playing') { this.phase = 'paused'; this.store.set({ phase: 'paused' }); }
-    else if (this.phase === 'paused' || this.phase === 'map') { this.phase = 'playing'; this.last = performance.now(); this.store.set({ phase: 'playing', map: null }); this.requestAim(); }
+    if (this.phase === 'playing') { this.phase = 'paused'; this.store.set({ phase: 'paused' }); score.muffle(0.8); }
+    else if (this.phase === 'paused' || this.phase === 'map') { this.phase = 'playing'; this.last = performance.now(); this.store.set({ phase: 'playing', map: null }); this.requestAim(); score.muffle(0); }
   }
 
   toggleMap() {
-    if (this.phase === 'playing') { this.phase = 'map'; this.store.set({ phase: 'map', map: this.mapBlips() }); }
-    else if (this.phase === 'map') { this.phase = 'playing'; this.last = performance.now(); this.store.set({ phase: 'playing', map: null }); }
+    if (this.phase === 'playing') { this.phase = 'map'; this.store.set({ phase: 'map', map: this.mapBlips() }); score.muffle(0.6); }
+    else if (this.phase === 'map') { this.phase = 'playing'; this.last = performance.now(); this.store.set({ phase: 'playing', map: null }); score.muffle(0); }
   }
 
   setStick(x: number, y: number) { this.input.stickX = clamp(x, -1, 1); this.input.stickY = clamp(y, -1, 1); this.input.touchStick = true; }
@@ -1109,7 +1112,9 @@ export class Game {
     driveEngines(this.playerInst, this.playerTemplate.length, this.time, dt, p.throttle, burn, accel, p.hull < 25 ? 0.6 + 0.4 * Math.random() : 1);
     const power = 0.6 + p.throttle * 0.9 + burn * 1.6;
     for (const t of this.playerTrails) t.trail.update(this.v4.copy(t.local).applyQuaternion(p.quat).add(p.pos), this.camera.position, 0.35 + power * 0.35);
-    this.music.setEngine(clamp((p.speed - 30) / 170, 0, 1));
+    sfx('engine', clamp((p.speed - 30) / 170, 0, 1), p.boosting) || this.music.setEngine(clamp((p.speed - 30) / 170, 0, 1));
+    if (p.boosting !== this.wasBoosting) { this.wasBoosting = p.boosting; sfx(p.boosting ? 'boostStart' : 'boostEnd'); }
+    sfx('lockTone', playing && !this.race ? (p.lockT >= 1 ? 'locked' : p.lockT > 0.05 ? 'locking' : 'none') : 'none');
 
     // Shields don't recharge on their own: blue crystals top them up (see updateCrystals)
     p.invuln = Math.max(0, p.invuln - dt);
@@ -2878,6 +2883,7 @@ export class Game {
     this.grade.set(1, 1, 1);
     this.phase = 'hangar';
     this.store.set({ phase: 'hangar' });
+    score.play('hangar');
     this.showroomShow(Math.max(0, PLAYER_SHIPS.findIndex(x => x.id === this.shipId)), 0);
   }
 
@@ -2904,6 +2910,7 @@ export class Game {
     this.phase = 'title';
     this.last = performance.now();
     this.store.set({ phase: 'title' });
+    score.play('menu');
   }
 
   private disposeInstance(inst: ShipInstance) {
@@ -3010,7 +3017,8 @@ export class Game {
     } else if (this.time > this.commsUntil && this.store.get().comms) this.store.set({ comms: null });
     if (this.store.get().banner && this.time > this.bannerUntil) this.store.set({ banner: null });
     this.jamT = Math.max(0, this.jamT - dt);
-    this.music.intensity = this.ships.some(s => s.team === 'enemy' && s.alive) || this.dread ? 1 : 0;
+    // The score follows the action: the race, the lieutenants (boss theme), a fight, or the chase
+    score.play(this.race ? 'race' : this.hunt.phase === 'lieutenants' ? 'boss' : this.ships.some(s => s.team === 'enemy' && s.alive && !s.chase && !s.lt) || this.dread ? 'battle' : 'chase');
 
     if (this.actDone) {
       if (this.time >= this.nextActAt && !this.comms.length && this.time > this.commsUntil - 1) this.advance();
@@ -3790,7 +3798,7 @@ export class Game {
     voice.stop();
     this.releaseAim();
     this.phase = 'failed';
-    this.music.intensity = 0;
+    score.play('defeat', { then: 'menu' });
     this.input.firing = false;
     this.store.set({ phase: 'failed', failReason: reason, comms: null, banner: null });
   }
@@ -3798,7 +3806,7 @@ export class Game {
   private win() {
     this.releaseAim();
     this.phase = 'victory';
-    this.music.intensity = 0;
+    score.play('victory', { then: 'menu' });
     this.input.firing = false;
     const accuracy = this.shots ? Math.min(100, Math.round((this.hits / this.shots) * 100)) : 0;
     const timeBonus = Math.max(0, Math.round((900 - this.runTime) * 10));
