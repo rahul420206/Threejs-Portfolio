@@ -121,10 +121,12 @@ export class Portal {
 
   /** Open (true) or close (false) the portal; it animates there */
   setOpen(on: boolean) { this.target = on ? 1 : 0; }
+  /** Ease to part open (0..1): a closing wormhole shrinks as its time runs out */
+  setTarget(v: number) { this.target = Math.max(0, Math.min(1, v)); }
 
   update(dt: number, time: number) {
     // Tears open fast with a slight overshoot, closes faster
-    const k = this.target > this.open ? 2.2 : 4;
+    const k = this.target > this.open ? 2.2 : this.target > 0 ? 1.6 : 4; // (shrinking part way is gentler than slamming shut)
     this.open += (this.target - this.open) * (1 - Math.exp(-dt * k));
     if (Math.abs(this.target - this.open) < 0.001) this.open = this.target;
     const wobble = this.open * (1 + 0.012 * Math.sin(time * 6.3) + 0.008 * Math.sin(time * 11.7));

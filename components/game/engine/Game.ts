@@ -86,6 +86,7 @@ const SENS_KEY = 'rm-perihelion-mouse';
 // Boost energy: drains while boosting, refills only slowly (boost crystals top it up)
 const BOOST_DRAIN = 0.26, BOOST_REGEN = 0.045;
 const START_MISSILES = 4, MAX_MISSILES = 6;
+const FLARE_RECHARGE = 12, MISSILE_RECHARGE = 15; // seconds for one more
 const MISSILE_DMG = 20; // a locked missile takes a good bite out of the target (Dax has about 300)
 // Shots a field rock takes to smash (your guns do 1 a shot): pebbles go in a couple, boulders take a burst
 const rockToughness = (r: number) => 1.5 + r * 0.25;
@@ -216,7 +217,7 @@ const POWERS: Record<Power, { name: string; tint: [number, number, number]; base
 // Twelve crystals per act, in this order along the route
 const POWER_ORDER: Power[] = ['shield', 'boost', 'hull', 'missiles', 'shield', 'boost', 'shield', 'hull', 'boost', 'missiles', 'shield', 'hull'];
 const PER_ACT = POWER_ORDER.length;
-const CRYSTAL_GAP = 620; // metres of route between crystals (about one every 3-4 s at chase speed)
+const CRYSTAL_GAP = 1100; // metres of route between crystals (one every 5-6 s at chase speed, and only ones you need)
 interface Rock { pos: THREE.Vector3; r: number }
 
 interface Dread {
@@ -394,6 +395,7 @@ export class Game {
   private rsSpeed = 0; // your speed along the route
   private lockWarnUntil = 0;
   private flareCd = 0;
+  private missileT = 0;
   private flareT = 0;
   private lastS = 0;
   private avoidC = new THREE.Vector3();
@@ -424,6 +426,11 @@ export class Game {
   private pod: THREE.Sprite | null = null; // the Lattice Key's courier pod (cutscenes)
   private podT = 0;
   private podVel = new THREE.Vector3();
+  private podInto: Portal | null = null; // the wormhole the pod is diving into
+  // Your ship is held where it was while an end-of-act cutscene plays (you pick up right there)
+  private hold: { pos: THREE.Vector3; quat: THREE.Quaternion; speed: number } | null = null;
+  private portalFixed = false;
+  private portalCloseT = 0; private portalTotal = 0;
   private chaseFrame = newFrame();
   private wallObj = new THREE.Object3D();
   private hazeColor = { value: new THREE.Color(0.006, 0.008, 0.02) };
@@ -1153,7 +1160,9 @@ export class Game {
     // Shields don't recharge on their own: blue crystals top them up (see updateCrystals)
     p.invuln = Math.max(0, p.invuln - dt);
     this.flareCd = Math.max(0, this.flareCd - dt);
-    if (p.flares < 3) { this.flareT += dt; if (this.flareT > 20) { this.flareT = 0; p.flares++; } }
+    // Flares and missiles both come back on their own (crystals just speed it up)
+    if (p.flares < 3) { this.flareT += dt; if (this.flareT > FLARE_RECHARGE) { this.flareT = 0; p.flares++; } } else this.flareT = 0;
+    if (p.missiles < MAX_MISSILES) { this.missileT += dt; if (this.missileT > MISSILE_RECHARGE) { this.missileT = 0; p.missiles++; } } else this.missileT = 0;
     if (this.time < this.lockWarnUntil && this.time > this.incomingBeep) { this.incomingBeep = this.time + 0.18; gsfx.lock(); }
     this.shieldMat.uniforms.uHit.value = Math.max(0, this.shieldMat.uniforms.uHit.value - dt * 2.5);
     this.shieldMat.uniforms.uTime.value = this.time;
@@ -1288,7 +1297,11 @@ export class Game {
     fwd.set(0, 0, 1).applyQuaternion(p.quat);
     p.vel.lerp(this.v4.copy(fwd).multiplyScalar(p.speed), 1 - Math.exp(-dt * H.sideSlip));
     this.prevPos.copy(p.pos);
-    p.pos.addScaledVector(p.vel, dt);
+    if (this.hold && this.phase === 'cutscene') {
+      // held in place (engines still running) while the act's ending plays
+      p.pos.copy(this.hold.pos); p.quat.copy(this.hold.quat); p.speed = this.hold.speed;
+      p.vel.copy(fwd.set(0, 0, 1).applyQuaternion(p.quat)).multiplyScalar(p.speed);
+    } else p.pos.addScaledVector(p.vel, dt);
     this.playerRoot.position.copy(p.pos);
     this.playerRoot.quaternion.copy(p.quat);
     // The model leans into mouse turns and rudder, and nods with pitch (visual only)
@@ -1527,6 +1540,26 @@ export class Game {
   private updatePod(dt: number) {
     const pod = this.pod;
     if (!pod) return;
+    const P = this.podInto;
+    if (P) {
+      // Streaks straight into the wormhole, faster and faster, and is gone into it
+      const to = this.v1.copy(P.group.position).sub(pod.position);
+      const d = to.length();
+      const sp = Math.min(1500, this.podVel.length() + 700 * dt);
+      this.podVel.copy(to.normalize()).multiplyScalar(sp);
+      const prev = this.v2.copy(pod.position);
+      pod.position.addScaledVector(this.podVel, Math.min(dt, d / sp));
+      pod.scale.setScalar(18 * clamp(d / 120, 0.25, 1));
+      if (d < 20 || P.passedThrough(prev, pod.position)) {
+        this.flashes.spawn(P.group.position, 300, [3, 6, 12], 0.6);
+        this.shockwaves.spawn(P.group.position, 200, [1, 2, 4], 0.7, this.camera.position);
+        sfx('portalEnter') || gsfx.boost();
+        this.removePod();
+        this.podInto = null;
+        P.setTarget(0.8); // and the wormhole starts to close behind it
+      }
+      return;
+    }
     this.podT += dt;
     this.podVel.multiplyScalar(1 + dt * 1.4);
     pod.position.addScaledVector(this.podVel, dt);
@@ -1539,6 +1572,7 @@ export class Game {
   }
 
   private removePod() {
+    this.podInto = null;
     if (!this.pod) return;
     this.scene.remove(this.pod);
     (this.pod.material as THREE.SpriteMaterial).dispose();
@@ -2413,17 +2447,21 @@ export class Game {
   private recycleCrystals(dt: number) {
     if (this.phase !== 'playing' || this.act < 1 || this.act > 4) return;
     const R = this.route, p = this.player;
+    // Only what you're short of: a crystal for something that's full doesn't appear (and one still far
+    // ahead fades out if you've since topped up)
+    const need = (pw: Power) => pw === 'shield' ? p.shield < 85 : pw === 'hull' ? p.hull < p.maxHull * 0.9 : pw === 'boost' ? p.energy < 0.6 : p.missiles < MAX_MISSILES;
     for (const c of this.crystals) {
       if (c.act !== this.act) continue;
       if (c.alive && c.obj.visible) {
         const passed = R ? c.s < R.s - 350 : c.pos.distanceTo(p.pos) > 2600;
-        if (!passed) continue;
+        const unwanted = !need(c.power) && c.pos.distanceTo(p.pos) > 450;
+        if (!passed && !unwanted) continue;
         c.alive = false; c.obj.visible = false; c.respawn = 0;
       }
       c.respawn += dt;
-      if (c.respawn < 1.5) continue;
+      if (c.respawn < 1.5 || !need(c.power)) continue;
       if (R) {
-        if (this.nextCrystalS > R.s + 12 * CRYSTAL_GAP) continue; // the stretch ahead is stocked
+        if (this.nextCrystalS > R.s + 4 * CRYSTAL_GAP) continue; // a few ahead at most
         this.nextCrystalS = Math.max(this.nextCrystalS, R.s + 1500);
         this.placeCrystal(c, this.nextCrystalS + rnd(-120, 120));
         this.nextCrystalS += CRYSTAL_GAP;
@@ -2889,10 +2927,10 @@ export class Game {
       c.alive = mine; // anything you didn't pick up in an act is gone
       c.obj.visible = mine;
       if (!mine) continue;
-      this.placeCrystal(c, R.s + 700 + j * CRYSTAL_GAP);
+      c.alive = false; c.obj.visible = false; c.respawn = 99; // (they come out as you need them: see recycleCrystals)
       j++;
     }
-    this.nextCrystalS = R.s + 700 + j * CRYSTAL_GAP;
+    this.nextCrystalS = R.s + 900;
     const sirensOff = () => { if (n === 1) window.setTimeout(() => { sfx('siren', false); (this.station as unknown as { alarm?: (on: boolean) => void }).alarm?.(false); }, 7000); };
     if (intro.length && !this.seen['act' + n]) {
       this.seen['act' + n] = true;
@@ -2951,6 +2989,7 @@ export class Game {
   private cutEndedAt = -1e9; // (Esc skips a cutscene, and the browser also lets go of the mouse on Esc)
   private endCutscene() {
     this.cutEndedAt = performance.now();
+    this.hold = null; // (you carry on from where you were, at the speed you were going)
     const c = this.cut;
     if (!c) return;
     this.cut = null;
@@ -3741,8 +3780,24 @@ export class Game {
     if (this.portalTo && !this.portalArmed) {
       // Still his: it keeps its distance ahead of him (he never quite reaches it)
       const R = this.route;
-      if (R && R.qs + 900 > this.portalS) { this.portalS = R.qs + 900; this.placePortalOnRoute(P); }
+      if (R && !this.portalFixed && R.qs + 900 > this.portalS) { this.portalS = R.qs + 900; this.placePortalOnRoute(P); }
+      // he's beaten and you're already there before the radio's done: straight through
+      if (this.portalFixed && this.actDone && playing && this.player.alive && P.passedThrough(this.prevPos, this.player.pos)) {
+        this.portalArmed = true; this.nextActAt = Infinity; this.clearHostiles(); this.enterPortal();
+      }
       return;
+    }
+    // Closing: it shrinks as the time runs out. Miss it and the key is gone.
+    if (this.portalTo && this.portalCloseT > 0 && playing && this.player.alive) {
+      this.portalCloseT -= dt;
+      const f = clamp(this.portalCloseT / this.portalTotal, 0, 1);
+      P.setTarget(0.3 + 0.5 * f);
+      if (this.portalCloseT <= 0) {
+        P.setOpen(false);
+        sfx('portalLoop', false);
+        this.fail(this.act === 1 ? 'The wormhole closed before you reached it. Dax\u2019s key is gone.' : 'The wormhole closed before you reached it. Voss got away with the key.');
+        return;
+      }
     }
     if (!this.portalTo) {
       // The exit portal you came out of closes behind you
@@ -3756,7 +3811,7 @@ export class Game {
     // Once you're close it draws you in a little, so it's easy to hit; if you dawdle, it pulls you in
     const toP = this.v1.copy(P.group.position).sub(p.pos);
     const d = toP.length();
-    const pull = this.portalT > 22 ? 1.6 : d < 420 ? 0.5 : 0;
+    const pull = d < 420 ? 0.5 : 0;
     if (pull) {
       this.m1.lookAt(toP.normalize(), this.ZERO, this.UP);
       p.quat.rotateTowards(this.q1.setFromRotationMatrix(this.m1), dt * pull);
@@ -4007,16 +4062,29 @@ export class Game {
   // ---- End-of-act cutscenes ----
   private hushRadio() { this.comms = []; this.commsUntil = 0; this.store.set({ comms: null }); }
 
+  /** At the end of an act: hold your ship right where it is through the cutscene, and fix the
+   *  wormhole a fair (and tense) distance ahead of you */
+  private holdForEnding() {
+    const p = this.player, R = this.route;
+    this.hold = { pos: p.pos.clone(), quat: p.quat.clone(), speed: Math.max(p.speed, 150) };
+    if (R && this.portal && this.portalTo && !this.portalArmed) {
+      this.portalS = R.s + 1500;
+      this.placePortalOnRoute(this.portal);
+      this.portalFixed = true;
+    }
+  }
+
   private endAct1(dax: Ship) {
     this.hushRadio();
+    this.holdForEnding();
     const R = this.route!, p = this.player;
     let voss: Ship | null = null;
     const at = dax.pos.clone();
     const fwd = R.path.tangent(R.qs, new THREE.Vector3());
     this.playCutscene([
       { dur: 2.6, line: LINES.act1End[0], cam: (t, c) => { c.pos.copy(at).addScaledVector(fwd, 30 - t * 10).add(this.v3.set(22, 9, 0)); c.look.copy(dax.pos); c.fov = 48; } },
-      { dur: 3.0, line: LINES.act1End[1], start: () => this.launchPod(at, this.v1.copy(fwd).multiplyScalar(170), 2.2), cam: (t, c) => { const pp = this.pod ? this.pod.position : at; c.pos.copy(pp).addScaledVector(fwd, -34 - t * 20).add(this.v3.set(-6, 9, 0)); c.look.copy(pp).addScaledVector(fwd, 30); c.fov = 52; } },
-      { dur: 4.6, line: LINES.act1End[2], cam: (t, c) => { c.pos.set(-7, 3, -18).applyQuaternion(p.quat).add(p.pos); c.look.copy(p.pos).addScaledVector(fwd, 300); c.fov = 54; } },
+      { dur: 3.0, line: LINES.act1End[1], start: () => { this.launchPod(at, this.v1.copy(fwd).multiplyScalar(170), this.portal ? 99 : 2.2); this.podInto = this.portal; }, cam: (t, c) => { const pp = this.pod ? this.pod.position : at; c.pos.copy(pp).addScaledVector(fwd, -34 - t * 20).add(this.v3.set(-6, 9, 0)); c.look.copy(pp).addScaledVector(fwd, 30); c.fov = 52; } },
+      { dur: 4.6, line: LINES.act1End[2], cam: (t, c) => { c.pos.set(-7, 3, -18).applyQuaternion(p.quat).add(p.pos); if (this.portal) c.look.copy(this.portal.group.position); else c.look.copy(p.pos).addScaledVector(fwd, 300); c.fov = 54; } },
       {
         // Cut to the Cinder Expanse: Voss waits in his flagship, and the pod drops out of hyperspace beside him
         dur: 4.6, line: LINES.act1End[3],
@@ -4049,6 +4117,9 @@ export class Game {
 
   private endAct2(gunship: Ship) {
     this.hushRadio();
+    this.holdForEnding();
+    const vStart = new THREE.Vector3();
+    let vIn = false;
     const R = this.route!, p = this.player;
     const at = gunship.pos.clone();
     const fwd = R.path.tangent(R.qs, new THREE.Vector3());
@@ -4082,7 +4153,20 @@ export class Game {
       {
         dur: 4.2, line: LINES.act2End[2],
         cam: (t, c) => {
-          if (v && v.alive) {
+          const P = this.portal;
+          if (v && v.alive && P) {
+            // ...straight into the wormhole he was running for
+            if (!vIn) { vIn = true; vStart.copy(v.pos); }
+            const e = clamp(t / 0.85, 0, 1);
+            v.pos.lerpVectors(vStart, P.group.position, e * e * (1.6 - 0.6 * e));
+            this.m1.lookAt(this.v2.copy(P.group.position).sub(vStart).normalize(), this.ZERO, this.UP); v.quat.slerp(this.q1.setFromRotationMatrix(this.m1), 0.12);
+            if (this.pod) this.pod.position.copy(v.pos);
+            if (t > 0.85) {
+              this.flashes.spawn(P.group.position, 320, [8, 3, 9], 0.6); this.shockwaves.spawn(P.group.position, 200, [3, 1, 4], 0.7, this.camera.position); sfx('portalEnter') || gsfx.boost();
+              P.setTarget(0.8);
+              this.removePod(); v.alive = false; this.ships = this.ships.filter(x => x !== v); this.removeShip(v); v = null;
+            }
+          } else if (v && v.alive) {
             v.pos.addScaledVector(fwd, (60 + t * 500) * 0.016);
             this.m1.lookAt(fwd, this.ZERO, this.UP); v.quat.slerp(this.q1.setFromRotationMatrix(this.m1), 0.08);
             if (this.pod) this.pod.position.copy(v.pos);
@@ -4115,11 +4199,22 @@ export class Game {
       this.portalArmed = true;
       this.portalT = 0;
       this.clearHostiles();
+      this.startPortalClose();
       this.say(n === 1 ? LINES.act1Portal : LINES.act2Portal);
       this.banner('THE WORMHOLE IS YOURS', 'Fly through it before it closes', 'info', 3.4);
       return;
     }
     this.openPortal(ACT_LOCATION[n]);
+    this.startPortalClose();
+  }
+
+  /** The wormhole starts closing: you get about as long as it takes to fly there flat out, plus a bit */
+  private startPortalClose() {
+    const P = this.portal, p = this.player;
+    if (!P) return;
+    const d = P.group.position.distanceTo(p.pos);
+    this.portalTotal = this.portalCloseT = Math.max(9, d / 215 + 4);
+    this.portalFixed = false;
   }
 
   private completeAct(lines: [Speaker, string][], delay: number) {
@@ -4187,6 +4282,9 @@ export class Game {
     this.portal = null;
     this.portalTo = null;
     this.portalArmed = true;
+    this.portalFixed = false;
+    this.portalCloseT = 0;
+    this.hold = null;
     for (const w of this.wrecks) disposeWreck(w);
     this.wrecks = [];
     this.deathWreck = null;
@@ -4398,7 +4496,7 @@ export class Game {
   private objective(): Snapshot['objective'] {
     if (this.phase !== 'playing' || !this.act) return null;
     const n = this.act;
-    if (this.portal && this.portalTo && this.portalArmed) return { title: `Fly into the wormhole to follow him to the ${LOCATION_INFO[this.portalTo].name}`, count: `${Math.round(this.portal.group.position.distanceTo(this.player.pos))} m` };
+    if (this.portal && this.portalTo && this.portalArmed) return { title: this.portalCloseT > 0 ? `The wormhole is closing! Reach it in ${Math.ceil(this.portalCloseT)} s` : `Fly into the wormhole to follow him to the ${LOCATION_INFO[this.portalTo].name}`, count: `${Math.round(this.portal.group.position.distanceTo(this.player.pos))} m` };
     if (this.actDone) return { title: n >= ACTS.length ? 'Victory' : 'Objective complete. Stand by…' };
     if (this.race) {
       const R = this.route;
